@@ -201,7 +201,8 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
             WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements, matrixFactory);
             estimator.init(voltageInitializer(parameters.getVoltageInitMode(), networkParameters));
             WlsResult result = estimator.estimate(parametersExt.getWlsParameters());
-            reportCompletion(lfNetwork.getReportNode(), result);
+            StateEstimationReports.reportStateEstimationCompletion(lfNetwork.getReportNode(), result.getStatus(),
+                    result.getIterationCount(), result.getObjectiveFunctionValue(), result.getStatusText());
             ComponentResult component = results.add(lfNetwork, measurements, result);
             if (component.getStatus() == ComponentResult.Status.UNOBSERVABLE
                     && parameters.getUnobservablePolicy() == UnobservablePolicy.THROW) {
@@ -209,15 +210,6 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
             }
         }
         return results.build(variantId);
-    }
-
-    private static void reportCompletion(ReportNode reportNode, WlsResult result) {
-        String status = result.getStatus().name();
-        if (result.getStatus() == ComponentResult.Status.ESTIMATED) {
-            StateEstimationReports.reportStateEstimationCompleteWithSuccess(reportNode, status, result.getIterationCount());
-        } else {
-            StateEstimationReports.reportStateEstimationCompleteWithError(reportNode, status, result.getIterationCount(), result.getStatusText());
-        }
     }
 
     private static LoadFlowParameters.ComponentMode componentMode(StateEstimationParameters.ComponentMode componentMode) {

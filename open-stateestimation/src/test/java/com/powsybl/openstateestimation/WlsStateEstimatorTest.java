@@ -9,6 +9,7 @@ package com.powsybl.openstateestimation;
 
 import com.google.common.collect.Iterables;
 import com.powsybl.commons.PowsyblException;
+import com.powsybl.commons.report.ReportNode;
 import com.powsybl.ieeecdf.converter.IeeeCdfNetworkFactory;
 import com.powsybl.iidm.network.Branch;
 import com.powsybl.iidm.network.Bus;
@@ -756,7 +757,7 @@ class WlsStateEstimatorTest {
                     }
 
                     @Override
-                    public WlsSolverResult run() {
+                    public WlsSolverResult run(ReportNode reportNode) {
                         return new WlsSolverResult(WlsSolverStatus.CONVERGED, "", 0);
                     }
 

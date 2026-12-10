@@ -42,6 +42,10 @@ public final class WlsProblem {
     public record ScaledJacobian(Matrix matrix, boolean finite) {
     }
 
+    /** An unknown of the problem: the voltage magnitude or the voltage angle of a bus. */
+    public record Unknown(AcVariableType type, LfBus bus) {
+    }
+
     private final LfNetwork network;
 
     private final EquationSystem<AcVariableType, AcEquationType> equationSystem;
@@ -154,6 +158,16 @@ public final class WlsProblem {
 
     public int getUnknownCount() {
         return unknownCount;
+    }
+
+    /** The unknown that has this column in the gain matrix. */
+    public Unknown getUnknown(int gainColumn) {
+        for (Variable<AcVariableType> variable : equationSystem.getIndex().getSortedVariablesToFind()) {
+            if (rowToColumn[variable.getRow()] == gainColumn) {
+                return new Unknown(variable.getType(), network.getBus(variable.getElementNum()));
+            }
+        }
+        throw new IllegalArgumentException("No unknown has the gain column " + gainColumn);
     }
 
     /** The column a measurement's quantity has in H^T, and so in a scaled Jacobian. */

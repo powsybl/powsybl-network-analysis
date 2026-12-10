@@ -393,8 +393,35 @@ class OpenStateEstimationProviderTest {
                             5 IIDM measurement(s) summed with another one into a bus injection
                             2 zero injection pseudo-measurement(s) added
                          Voltage initialization with method Uniform Values
-                         State estimation completed successfully (status=ESTIMATED, iterationCount=4)
+                         Iteration 1: objective function value=676464.028756, largest state change=0.303658 (BUS_PHI of bus VL14_0)
+                         Iteration 2: objective function value=6432.413963, largest state change=0.023823 (BUS_PHI of bus VL14_0)
+                         Iteration 3: objective function value=0.090516, largest state change=0.000103 (BUS_V of bus VL6_0)
+                         Iteration 4: objective function value=0.000102, largest state change=0 (BUS_PHI of bus VL14_0)
+                         State estimation completed successfully (status=ESTIMATED, iterationCount=4, objectiveFunctionValue=0.000102)
                 """, reportNode);
+    }
+
+    @Test
+    void writesTheStepSizeToTheReportNodeWhenAStepIsAboveTheMaximumStep() throws IOException {
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(StateEstimationReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        StateEstimationParameters parameters = new StateEstimationParameters();
+        // from a flat start the first iteration changes an angle by 0.3 rad
+        OpenStateEstimationParameters.create(parameters).setMaxStep(0.2);
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters()
+                .setParameters(parameters)
+                .setReportNode(reportNode);
+
+        runner.estimate(network, network.getVariantManager().getWorkingVariantId(), runParameters);
+
+        String report = LoadFlowAssert.reportToString(reportNode);
+        assertTrue(report.contains("""
+                         + Iteration 1: objective function value=677133.808756, largest state change=0.304913 (BUS_PHI of bus VL14_0)
+                            Step size: 0.655926 (largest state change above the maximum step 0.2)
+                """), report);
+        assertTrue(report.contains("State estimation completed successfully"), report);
     }
 
     @Test

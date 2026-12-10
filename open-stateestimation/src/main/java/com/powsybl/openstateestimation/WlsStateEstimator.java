@@ -196,7 +196,7 @@ public class WlsStateEstimator {
         try (JacobianMatrix<AcVariableType, AcEquationType> jacobian =
                      new JacobianMatrix<>(equationSystem, matrixFactory)) {
             WlsSolver solver = solverFactory.create(problem, jacobian, parameters);
-            WlsSolverResult solved = solver.run();
+            WlsSolverResult solved = solver.run(network.getReportNode());
             // the solver's last linearization is one step behind the final state and may have left measurements out
             WlsProblem.ScaledJacobian linearization = problem.scaleJacobian(jacobian.getMatrix(), true);
             return buildResultWithAccuracy(solver, solved, linearization);

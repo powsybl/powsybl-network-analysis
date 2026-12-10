@@ -7,6 +7,7 @@
  */
 package com.powsybl.openstateestimation.solver;
 
+import com.powsybl.commons.report.ReportNode;
 import com.powsybl.math.matrix.Matrix;
 
 /**
@@ -18,8 +19,13 @@ public interface WlsSolver {
 
     String getName();
 
-    /** Iterates from the state the problem holds and leaves the state it ended on there. */
-    WlsSolverResult run();
+    /**
+     * Iterates from the state the problem holds and leaves the state it ended on there.
+     *
+     * @param reportNode the node that the solver adds its reports to
+     * @return the status, the status text and the number of iterations
+     */
+    WlsSolverResult run(ReportNode reportNode);
 
     /**
      * Factorizes the gain matrix of a linearization with the linear algebra this solver iterates
