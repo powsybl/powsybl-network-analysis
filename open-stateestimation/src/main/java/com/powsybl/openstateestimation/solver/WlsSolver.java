@@ -25,7 +25,7 @@ public interface WlsSolver {
      * Factorizes the gain matrix of a linearization with the linear algebra this solver iterates
      * on, so the accuracy of an estimate is worked out the same way the estimate was.
      *
-     * @param scaledJacobian {@code W^(1/2) H^T} as {@link WlsProblem#scaleJacobian} builds it
+     * @param scaledJacobian {@code H^T W^(1/2)} as {@link WlsProblem#scaleJacobian} builds it
      * @return the factorization, to be closed by the caller
      */
     GainFactorization factorizeGain(Matrix scaledJacobian);

@@ -145,7 +145,7 @@ A solver works on a `WlsProblem`, which gives it:
 - the measurements and their weights;
 - the unknowns;
 - the residuals at the current state;
-- the matrix `W^(1/2) H^T`, restricted to the unknowns.
+- the matrix `H^T W^(1/2)`, restricted to the unknowns.
 
 Every formulation of the normal equations can be computed from that matrix. How a solver uses it
 is not prescribed. `GaussNewton` passes it to a `GainFactorization`. `LuGainFactorization`, the
@@ -265,7 +265,7 @@ Two points about these classes matter for a measurement model:
   terms to the branch as `Evaluable`s.
 
 The estimator builds the gain matrix `G = H^T W H` itself, because the normal equations are
-solved with `G`. `W` is diagonal, so `G` is the product of `W^(1/2) H^T`, a scaled copy of the
+solved with `G`. `W` is diagonal, so `G` is the product of `H^T W^(1/2)`, a scaled copy of the
 Jacobian, with its own transpose, computed by one `Matrix.times`. The scaled copy is built again
 at each iteration. The reason is that a dense matrix iterates only over its non-zero values, and
 a derivative that is exactly zero at a flat start is no longer zero after one step.

@@ -36,7 +36,7 @@ import java.util.Optional;
 public final class WlsProblem {
 
     /**
-     * @param matrix {@code W^(1/2) H^T} over the unknowns only
+     * @param matrix {@code H^T W^(1/2)} over the unknowns only
      * @param finite whether every derivative in it is a finite number
      */
     public record ScaledJacobian(Matrix matrix, boolean finite) {
@@ -199,7 +199,7 @@ public final class WlsProblem {
     }
 
     /**
-     * Builds W^(1/2) H^T over the unknowns only, so the gain matrix is this times its transpose.
+     * Builds H^T W^(1/2) over the unknowns only, so the gain matrix is this times its transpose.
      * A new matrix each time: a dense matrix iterates non-zero values only, so its element indices
      * shift as derivatives that were zero at a flat start become non-zero.
      *

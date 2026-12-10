@@ -25,7 +25,7 @@ public interface GainFactorization extends AutoCloseable {
     interface Factory {
 
         /**
-         * @param scaledJacobian the matrix {@code W^(1/2) H^T} built by {@link WlsProblem#scaleJacobian}.
+         * @param scaledJacobian the matrix {@code H^T W^(1/2)} built by {@link WlsProblem#scaleJacobian}.
          *                       The gain matrix is this matrix times its transpose
          * @return the factorization, which the caller must close
          */
