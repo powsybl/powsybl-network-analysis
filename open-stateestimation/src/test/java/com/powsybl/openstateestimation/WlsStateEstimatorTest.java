@@ -193,6 +193,29 @@ class WlsStateEstimatorTest {
     }
 
     @Test
+    void evaluatesTheResultsOfASecondRunAtTheStateOfThatRun() {
+        List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
+        WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
+        estimator.init(new UniformValueVoltageInitializer());
+        WlsResult stopped = estimator.estimate(new WlsParameters(1, 1e-6));
+        // the second run continues from the state that the first run ended on
+        WlsResult result = estimator.estimate();
+
+        assertEquals(Status.ESTIMATED, result.getStatus());
+        assertNotEquals(stopped.getBranchResults().get(0).p1(), result.getBranchResults().get(0).p1(), 1e-3,
+                "one iteration from a flat start is not at the estimate yet");
+        WlsResult expected = estimateFromFlat(measurements);
+        for (int i = 0; i < expected.getBranchResults().size(); i++) {
+            assertEquals(expected.getBranchResults().get(i).p1(), result.getBranchResults().get(i).p1(), 1e-6);
+            assertEquals(expected.getBranchResults().get(i).i2(), result.getBranchResults().get(i).i2(), 1e-6);
+        }
+        for (int i = 0; i < expected.getBusResults().size(); i++) {
+            assertEquals(expected.getBusResults().get(i).p(), result.getBusResults().get(i).p(), 1e-6);
+            assertEquals(expected.getBusResults().get(i).q(), result.getBusResults().get(i).q(), 1e-6);
+        }
+    }
+
+    @Test
     void leavesAnInjectionUnknownNextToABusNoMeasurementReaches() {
         // only the flows of one branch are read, so its two buses are all the measurements determine
         LfBranch branch = branchAtTheReferenceBus();

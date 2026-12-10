@@ -42,7 +42,9 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -83,6 +85,19 @@ public class WlsStateEstimator {
     private final EquationSystem<AcVariableType, AcEquationType> equationSystem;
 
     private final WlsProblem problem;
+
+    /** A measurable quantity of a bus or of a branch. The type tells which of the two the element is. */
+    private record Quantity(int elementNum, AcEquationType type) {
+    }
+
+    /**
+     * The terms that give the results, created at their first use. They belong to no equation, so
+     * they add no row to the Jacobian.
+     */
+    private final Map<Quantity, List<SingleEquationTerm<AcVariableType, AcEquationType>>> resultTermsByQuantity = new HashMap<>();
+
+    /** The flow and current terms of the branches. A bus injection and a branch result use the same term. */
+    private final Map<Quantity, SingleEquationTerm<AcVariableType, AcEquationType>> resultBranchTermsByQuantity = new HashMap<>();
 
     private Matrix gain;
 
@@ -332,17 +347,29 @@ public class WlsStateEstimator {
     /** What a meter of this type on this element would read at the estimated state, in the unit IIDM uses. */
     private double estimated(LfElement element, AcEquationType type) {
         double sum = 0;
-        for (SingleEquationTerm<AcVariableType, AcEquationType> term : MeasurementFunctionTerms.terms(
-                type, element, equationSystem.getVariableSet())) {
+        for (SingleEquationTerm<AcVariableType, AcEquationType> term : getResultTerms(element, type)) {
             for (Variable<AcVariableType> variable : term.getVariables()) {
                 if (variable.getRow() < 0) {
                     return Double.NaN; // a state the measurements left undetermined
                 }
             }
-            term.setStateVector(equationSystem.getStateVector());
             sum += term.eval();
         }
         return sum * unitFactor(type, element);
+    }
+
+    private List<SingleEquationTerm<AcVariableType, AcEquationType>> getResultTerms(LfElement element, AcEquationType type) {
+        return resultTermsByQuantity.computeIfAbsent(new Quantity(element.getNum(), type), quantity -> {
+            List<SingleEquationTerm<AcVariableType, AcEquationType>> terms = MeasurementFunctionTerms.terms(
+                    type, element, equationSystem.getVariableSet(), this::getResultBranchTerm);
+            terms.forEach(term -> term.setStateVector(equationSystem.getStateVector()));
+            return terms;
+        });
+    }
+
+    private SingleEquationTerm<AcVariableType, AcEquationType> getResultBranchTerm(LfBranch branch, AcEquationType type) {
+        return resultBranchTermsByQuantity.computeIfAbsent(new Quantity(branch.getNum(), type),
+                quantity -> MeasurementFunctionTerms.branchTerm(branch, type, equationSystem.getVariableSet()));
     }
 
     /**

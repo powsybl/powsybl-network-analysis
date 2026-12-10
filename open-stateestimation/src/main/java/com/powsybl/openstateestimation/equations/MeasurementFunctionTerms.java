@@ -34,6 +34,7 @@ import com.powsybl.na.network.LfShunt;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.BiFunction;
 
 /**
  * Builds the measurement function h(x) of a measurement from the load flow's AC equation terms.
@@ -56,13 +57,32 @@ public final class MeasurementFunctionTerms {
      */
     public static List<SingleEquationTerm<AcVariableType, AcEquationType>> terms(
             AcEquationType type, LfElement element, VariableSet<AcVariableType> variableSet) {
+        return terms(type, element, variableSet, (branch, branchType) -> branchTerm(branch, branchType, variableSet));
+    }
+
+    /**
+     * The terms whose sum is the measurement function of a measurement of this type on this element.
+     * The flow and current terms of the branches come from {@code branchTermProvider}. A caller that
+     * keeps these terms can then use one term in several sums.
+     *
+     * @param type               what is measured
+     * @param element            the bus or branch the measurement is on
+     * @param variableSet        the variable set of the equation system that will own the terms
+     * @param branchTermProvider gives the term of a branch for one of the {@code BRANCH_TARGET_P/Q/I} types
+     * @return the terms of the measurement function
+     * @throws IllegalArgumentException if the type is not a measurable quantity
+     */
+    public static List<SingleEquationTerm<AcVariableType, AcEquationType>> terms(
+            AcEquationType type, LfElement element, VariableSet<AcVariableType> variableSet,
+            BiFunction<LfBranch, AcEquationType, SingleEquationTerm<AcVariableType, AcEquationType>> branchTermProvider) {
         Objects.requireNonNull(element);
+        Objects.requireNonNull(branchTermProvider);
         return switch (type) {
             case BUS_TARGET_V -> List.of(variableSet.getVariable(element.getNum(), AcVariableType.BUS_V).createTerm());
-            case BUS_TARGET_P -> busInjectionTerms((LfBus) element, true, variableSet);
-            case BUS_TARGET_Q -> busInjectionTerms((LfBus) element, false, variableSet);
+            case BUS_TARGET_P -> busInjectionTerms((LfBus) element, true, variableSet, branchTermProvider);
+            case BUS_TARGET_Q -> busInjectionTerms((LfBus) element, false, variableSet, branchTermProvider);
             case BRANCH_TARGET_P1, BRANCH_TARGET_P2, BRANCH_TARGET_Q1, BRANCH_TARGET_Q2,
-                 BRANCH_TARGET_I1, BRANCH_TARGET_I2 -> List.of(branchTerm((LfBranch) element, type, variableSet));
+                 BRANCH_TARGET_I1, BRANCH_TARGET_I2 -> List.of(branchTermProvider.apply((LfBranch) element, type));
             default -> throw new IllegalArgumentException(type + " is not a measurable quantity");
         };
     }
@@ -124,12 +144,13 @@ public final class MeasurementFunctionTerms {
      * off one in standby is left out.
      */
     private static List<SingleEquationTerm<AcVariableType, AcEquationType>> busInjectionTerms(
-            LfBus bus, boolean active, VariableSet<AcVariableType> variableSet) {
+            LfBus bus, boolean active, VariableSet<AcVariableType> variableSet,
+            BiFunction<LfBranch, AcEquationType, SingleEquationTerm<AcVariableType, AcEquationType>> branchTermProvider) {
         List<SingleEquationTerm<AcVariableType, AcEquationType>> terms = new ArrayList<>();
         for (LfBranch branch : bus.getBranches()) {
             LfBus bus1 = branch.getBus1();
             TwoSides side = bus1 != null && bus1.getNum() == bus.getNum() ? TwoSides.ONE : TwoSides.TWO;
-            terms.add(branchTerm(branch, active ? AcEquationType.branchTargetP(side) : AcEquationType.branchTargetQ(side), variableSet));
+            terms.add(branchTermProvider.apply(branch, active ? AcEquationType.branchTargetP(side) : AcEquationType.branchTargetQ(side)));
         }
         bus.getShunt().ifPresent(shunt -> terms.add(shuntTerm(shunt, bus, active, variableSet)));
         bus.getControllerShunt().ifPresent(shunt -> terms.add(shuntTerm(shunt, bus, active, variableSet)));
