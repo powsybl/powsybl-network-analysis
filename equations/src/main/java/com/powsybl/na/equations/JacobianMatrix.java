@@ -157,7 +157,6 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
                 eqArray = itSortedEquationArray.hasNext() ? itSortedEquationArray.next() : null;
             }
         }
-
         LOGGER.debug(PERFORMANCE_MARKER, "Jacobian matrix built in {} us", stopwatch.elapsed(TimeUnit.MICROSECONDS));
     }
 
@@ -174,9 +173,7 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
     }
 
     protected void updateDer(boolean termActiveStatusesHaveChanged) {
-
         Stopwatch stopwatch = Stopwatch.createStarted();
-
         matrix.reset();
         for (SingleEquation<V, E> eq : equationSystem.getIndex().getSortedSingleEquationsToSolve()) {
             eq.der((variable, value, matrixElementIndex) -> {
@@ -187,7 +184,6 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
         for (var eq : equationSystem.getIndex().getSortedEquationArraysToSolve()) {
             eq.der(matrix, false, termActiveStatusesHaveChanged);
         }
-
         LOGGER.debug(PERFORMANCE_MARKER, "Jacobian matrix values updated in {} us", stopwatch.elapsed(TimeUnit.MICROSECONDS));
     }
 
@@ -203,7 +199,7 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     private void updateValues(boolean termActiveStatusesHaveChanged) {
         updateDer(termActiveStatusesHaveChanged);
-        boolean allowIncrementalUpdate = !termActiveStatusesHaveChanged;
+        boolean allowIncrementalUpdate = true; //!termActiveStatusesHaveChanged;
         try {
             updateLu(allowIncrementalUpdate);
         } catch (MatrixException ex) {

@@ -7,10 +7,7 @@
  */
 package com.powsybl.openloadflow.ac;
 
-import com.powsybl.na.equations.EquationSystem;
-import com.powsybl.na.equations.EquationVector;
-import com.powsybl.na.equations.JacobianMatrix;
-import com.powsybl.na.equations.TargetVector;
+import com.powsybl.na.equations.*;
 import com.powsybl.na.equations.ac.AcEquationSystemCreator;
 import com.powsybl.na.equations.ac.AcEquationType;
 import com.powsybl.na.equations.ac.AcVariableType;
@@ -36,8 +33,11 @@ public class AcLoadFlowContext extends AbstractLoadFlowContext<AcVariableType, A
 
     @Override
     public JacobianMatrix<AcVariableType, AcEquationType> getJacobianMatrix() {
+        boolean fixedJacobianMode = true;
         if (jacobianMatrix == null) {
-            jacobianMatrix = new AcJacobianMatrix(getEquationSystem(), parameters.getMatrixFactory(), network);
+            jacobianMatrix = fixedJacobianMode ?
+                    new FixedJacobianMatrix<>(getEquationSystem(), parameters.getMatrixFactory())
+                    : new AcJacobianMatrix(getEquationSystem(), parameters.getMatrixFactory(), network);
         }
         return jacobianMatrix;
     }

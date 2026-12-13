@@ -25,28 +25,28 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
 
     private static final Logger LOGGER = LoggerFactory.getLogger(EquationSystemIndex.class);
 
-    private final EquationSystem<V, E> equationSystem;
+    protected final EquationSystem<V, E> equationSystem;
 
-    private final Set<SingleEquation<V, E>> sortedSetEquationsToSolve = new TreeSet<>();
+    protected final Set<SingleEquation<V, E>> sortedSetSingleEquationsToSolve = new TreeSet<>();
 
     // variable reference counting in equation terms
-    private final Map<Variable<V>, MutableInt> sortedMapVariablesToFindRefCount = new TreeMap<>();
+    protected final Map<Variable<V>, MutableInt> sortedMapVariablesToFindRefCount = new TreeMap<>();
 
-    private List<SingleEquation<V, E>> sortedSingleEquationsToSolve = Collections.emptyList();
+    protected List<SingleEquation<V, E>> sortedSingleEquationsToSolve = Collections.emptyList();
 
-    private List<EquationArray<V, E>> sortedEquationArraysToSolve = Collections.emptyList();
+    protected List<EquationArray<V, E>> sortedEquationArraysToSolve = Collections.emptyList();
 
-    private List<Variable<V>> sortedVariablesToFind = Collections.emptyList();
+    protected List<Variable<V>> sortedVariablesToFind = Collections.emptyList();
 
-    private int columnCount = 0;
+    protected int columnCount = 0;
 
     private int columnCountFromArrayEquations = 0;
 
-    private int rowCount = 0;
+    protected int rowCount = 0;
 
-    private boolean equationsIndexValid = false;
+    protected boolean equationsIndexValid = false;
 
-    private boolean variablesIndexValid = false;
+    protected boolean variablesIndexValid = false;
 
     private final List<EquationSystemIndexListener<V, E>> listeners = new ArrayList<>();
 
@@ -83,7 +83,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         listeners.forEach(listener -> listener.onEquationTermArrayChange(equationTermArray, termNum, changeType));
     }
 
-    private void notifyEquationIndexOrderChange() {
+    protected void notifyEquationIndexOrderChange() {
         listeners.forEach(EquationSystemIndexListener::onEquationIndexOrderChanged);
     }
 
@@ -96,19 +96,19 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
             equation.setColumn(columnCount++);
         }
         for (EquationArray<V, E> equationArray : equationArrays) {
-            equationArray.setFirstColumn(columnCount);
+            equationArray.setAllColumnsInOrder(columnCount);
             columnCount += equationArray.getLength();
             columnCountFromArrayEquations += equationArray.getLength();
             sortedEquationArraysToSolve.add(equationArray);
         }
     }
 
-    private void updateEquationsToSolve() {
+    protected void updateEquationsToSolve() {
         updateEquationsToSolve(null);
     }
 
     private void updateEquationsToSolve(Predicate<E> isSeparatedInFirstPart) {
-        sortedSingleEquationsToSolve = sortedSetEquationsToSolve.stream().toList();
+        sortedSingleEquationsToSolve = sortedSetSingleEquationsToSolve.stream().toList();
         sortedEquationArraysToSolve = new ArrayList<>();
         columnCount = 0;
         columnCountFromArrayEquations = 0;
@@ -138,7 +138,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
 
     }
 
-    private void updateVariablesToFind() {
+    protected void updateVariablesToFind() {
         updateVariablesToFind(null);
     }
 
@@ -164,13 +164,12 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         LOGGER.debug("Variables index updated ({} rows)", rowCount);
     }
 
-    private void update() {
-        if (!equationsIndexValid) {
-            updateEquationsToSolve();
-        }
-
+    protected void update() {
         if (!variablesIndexValid) {
             updateVariablesToFind();
+        }
+        if (!equationsIndexValid) {
+            updateEquationsToSolve();
         }
     }
 
@@ -181,9 +180,13 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         updateVariablesToFind(isVariableSeparatedInFirstPart);
     }
 
-    private void addTerm(SingleEquationTerm<V, E> term) {
+    protected void addTerm(SingleEquationTerm<V, E> term) {
         notifyEquationTermChange(term);
         addVariables(term.getVariables());
+    }
+
+    protected void activateVariable(Variable<V> variable) {
+        // do nothing
     }
 
     private void addVariables(List<Variable<V>> variables) {
@@ -193,6 +196,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
                 variableRefCount = new MutableInt(1);
                 sortedMapVariablesToFindRefCount.put(variable, variableRefCount);
                 variablesIndexValid = false;
+                activateVariable(variable);
                 notifyVariableChange(variable, EquationSystemIndexListener.ChangeType.ADDED);
             } else {
                 variableRefCount.increment();
@@ -200,8 +204,8 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         }
     }
 
-    private void addEquation(SingleEquation<V, E> equation) {
-        sortedSetEquationsToSolve.add(equation);
+    protected void addEquation(SingleEquation<V, E> equation) {
+        sortedSetSingleEquationsToSolve.add(equation);
         equationsIndexValid = false;
         for (SingleEquationTerm<V, E> term : equation.getTerms()) {
             if (term.isActive()) {
@@ -211,9 +215,13 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         notifyEquationChange(equation, EquationSystemIndexListener.ChangeType.ADDED);
     }
 
-    private void removeTerm(SingleEquationTerm<V, E> term) {
+    protected void removeTerm(SingleEquationTerm<V, E> term) {
         notifyEquationTermChange(term);
         removeVariables(term.getVariables());
+    }
+
+    protected void deactivateVariableRow(Variable<V> variable) {
+        variable.setRow(-1);
     }
 
     private void removeVariables(List<Variable<V>> variables) {
@@ -222,7 +230,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
             if (variableRefCount != null) {
                 variableRefCount.decrement();
                 if (variableRefCount.intValue() == 0) {
-                    variable.setRow(-1);
+                    deactivateVariableRow(variable);
                     sortedMapVariablesToFindRefCount.remove(variable);
                     variablesIndexValid = false;
                     notifyVariableChange(variable, EquationSystemIndexListener.ChangeType.REMOVED);
@@ -231,9 +239,13 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         }
     }
 
-    private void removeEquation(SingleEquation<V, E> equation) {
+    protected void deactivateEquation(SingleEquation<V, E> equation) {
         equation.setColumn(-1);
-        sortedSetEquationsToSolve.remove(equation);
+    }
+
+    private void removeEquation(SingleEquation<V, E> equation) {
+        deactivateEquation(equation);
+        sortedSetSingleEquationsToSolve.remove(equation);
         equationsIndexValid = false;
         for (SingleEquationTerm<V, E> term : equation.getTerms()) {
             if (term.isActive()) {
