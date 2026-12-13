@@ -29,6 +29,12 @@ public class FastDecoupledFactory extends NewtonRaphsonFactory {
     public static final String NAME = "FAST_DECOUPLED";
 
     @Override
+    public boolean isFixedJacobianSupported() {
+        // equations and variables have to be separated in two parts
+        return false;
+    }
+
+    @Override
     public String getName() {
         return NAME;
     }

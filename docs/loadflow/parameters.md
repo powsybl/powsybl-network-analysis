@@ -700,6 +700,30 @@ AC load flow solver engine. Currently, it can be one of:
 
 The default value is `NEWTON_RAPHSON`.
 
+(param-lf-fixed-jacobian)=
+#### fixedJacobian
+If `true`, the Jacobian matrix of the AC load flow keeps the same structure (same rows, same columns and same non-zero
+elements) whatever the equations that are active. When equations are switched during the calculation, for instance when
+a generator reaches a reactive power limit and its bus is switched from PV to PQ, when a remote voltage control is
+taken over by another controller or when a branch is disconnected in a security analysis, the matrix does not have to be
+rebuilt: only its values are updated, and the symbolic part of its LU decomposition is reused.
+
+To do so, each variable is given a row and a column of the matrix once and for all, and the equations that are
+alternatives of each other (for instance the reactive power balance and the voltage target of a bus) share the column of
+the variable they determine. A variable that is not used anymore, for instance the voltage of a bus lost by a
+contingency, is kept in the matrix with an identity element. See
+[fixed Jacobian matrix structure](../detailed_models_description/equations.md#fixed-jacobian-matrix-structure) for more
+details.
+
+It does not change the result of the calculation. It is taken into account only if:
+- [`acSolverType`](#acsolvertype) is `NEWTON_RAPHSON` or `NEWTON_KRYLOV`,
+- [`asymmetrical`](#asymmetrical) is `false`,
+- the network does not contain any detailed AC/DC converter or DC bus (see [`acDcNetwork`](#acdcnetwork)).
+
+Otherwise the usual Jacobian matrix is silently used.
+
+The default value is `false`.
+
 ### TransformerVoltageControl
 (param-lf-generator-voltage-control-min-nominal-voltage)=
 #### generatorVoltageControlMinNominalVoltage

@@ -58,8 +58,9 @@ public class PerEquationTypeStoppingCriteria implements NewtonRaphsonStoppingCri
             }
         }
         for (var equationArray : equationSystem.getEquationArrays()) {
-            for (int column = equationArray.getFirstColumn(); column < equationArray.getFirstColumn() + equationArray.getLength(); column++) {
-                if (checkEquation(fx, equationArray.getType(), column)) {
+            for (int elementNum = 0; elementNum < equationArray.getElementCount(); elementNum++) {
+                if (equationArray.isElementActive(elementNum)
+                        && checkEquation(fx, equationArray.getType(), equationArray.getElementNumToColumn(elementNum))) {
                     return false;
                 }
             }

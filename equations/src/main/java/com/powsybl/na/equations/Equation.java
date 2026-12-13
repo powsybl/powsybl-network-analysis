@@ -38,11 +38,17 @@ public interface Equation<V extends Enum<V> & Quantity, E extends Enum<E> & Quan
 
     EquationSystem<V, E> getEquationSystem();
 
-    // An equation holds matrix cells for each of its derivative, returning the corresponding variable rows
-    int[] getVariableRowIndices();
+    /**
+     * Get the rows of the variables this equation has a derivative for, in the order of its matrix elements. Only
+     * used with a fixed index, where all the variables have a row.
+     */
+    int[] getVariableRows();
 
-    // Replacing matrix element indices (to move a whole column from one place to another)
-    void replaceMatrixElementIndices(int[] newMatrixElementIndices);
+    /**
+     * Set the indexes of the matrix elements this equation fills with its derivatives, in the same order as
+     * {@link #getVariableRows()}. Only used with a fixed index, to assign the equation to a column of the matrix.
+     */
+    void setMatrixElementIndexes(int[] matrixElementIndexes);
 
     interface DerHandler<V extends Enum<V> & Quantity> {
         int onDer(Variable<V> variable, double value, int matrixElementIndex);

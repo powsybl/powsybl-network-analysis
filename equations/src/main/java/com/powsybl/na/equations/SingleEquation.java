@@ -46,8 +46,6 @@ public class SingleEquation<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
      */
     private int[] matrixElementIndexes;
 
-    private int[] variableRowsIndices;
-
     SingleEquation(int elementNum, E type, EquationSystem<V, E> equationSystem) {
         this.elementNum = elementNum;
         this.type = Objects.requireNonNull(type);
@@ -204,27 +202,33 @@ public class SingleEquation<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
                 int matrixElementIndex = handler.onDer(variable, value, oldMatrixElementIndex);
                 if (matrixElementIndexes == null) {
                     matrixElementIndexes = new int[termsByVariable.size()];
-                    variableRowsIndices = new int[termsByVariable.size()];
                 }
-                // TO DO : fill these two arrays only if variables have been changed
                 matrixElementIndexes[variableIndex] = matrixElementIndex;
-                variableRowsIndices[variableIndex] = variable.getRow();
                 variableIndex++;
             }
         }
     }
 
     @Override
-    public int[] getVariableRowIndices() {
-        return variableRowsIndices;
+    public int[] getVariableRows() {
+        int[] variableRows = new int[termsByVariable.size()];
+        int variableIndex = 0;
+        for (Variable<V> variable : termsByVariable.keySet()) {
+            int row = variable.getRow();
+            if (row == -1) {
+                throw new PowsyblException("Variable " + variable + " of " + this + " has no row");
+            }
+            variableRows[variableIndex++] = row;
+        }
+        return variableRows;
     }
 
     @Override
-    public void replaceMatrixElementIndices(int[] newMatrixElementIndices) {
-        if (matrixElementIndexes.length != newMatrixElementIndices.length) {
-            throw new PowsyblException("Error when computing fixed jacobian matrix element indices");
+    public void setMatrixElementIndexes(int[] matrixElementIndexes) {
+        if (matrixElementIndexes.length != termsByVariable.size()) {
+            throw new PowsyblException("Bad number of matrix element indexes for " + this + ": " + matrixElementIndexes.length);
         }
-        matrixElementIndexes = newMatrixElementIndices;
+        this.matrixElementIndexes = matrixElementIndexes;
     }
 
     public double rhs() {

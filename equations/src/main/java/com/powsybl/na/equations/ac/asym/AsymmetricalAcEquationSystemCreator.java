@@ -224,4 +224,9 @@ public class AsymmetricalAcEquationSystemCreator extends AcEquationSystemCreator
 
         createTransformerReactivePowerControlEquations(branch, equationSystem);
     }
+
+    @Override
+    protected boolean isFixedJacobianSupported() {
+        return false;
+    }
 }

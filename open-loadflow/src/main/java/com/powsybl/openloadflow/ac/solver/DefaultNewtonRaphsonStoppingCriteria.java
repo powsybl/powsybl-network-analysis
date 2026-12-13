@@ -32,7 +32,10 @@ public class DefaultNewtonRaphsonStoppingCriteria implements NewtonRaphsonStoppi
     public TestResult test(double[] fx, EquationSystem<AcVariableType, AcEquationType> equationSystem) {
         // calculate norm L2 of equations mismatch vector
         double norm = Vectors.norm2(fx);
-        boolean stop = norm < FastMath.sqrt(convEpsPerEq * convEpsPerEq * fx.length);
+        // only the equations to solve are taken into account: with a fixed index, mismatch vector also has elements
+        // (always zero) for the variables that are not used anymore
+        int equationCount = equationSystem.getIndex().getEquationToSolveCount();
+        boolean stop = norm < FastMath.sqrt(convEpsPerEq * convEpsPerEq * equationCount);
         return new TestResult(stop, norm);
     }
 }

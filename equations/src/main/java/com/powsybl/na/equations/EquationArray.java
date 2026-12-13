@@ -41,8 +41,8 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
 
     private int length;
 
-    // In fixed Jacobian mode, all equations are processed even if inactive, and matrix element indexes are stored by equation (to ease permutations)
-    private boolean fixedJacobianMode = true;
+    // With a fixed index, all equations are processed even if inactive, and matrix element indexes are stored by equation (to ease permutations)
+    private final boolean fixedJacobianMode;
 
     // All terms that are in a vectorized view (in EquationTermArrays)
     private final List<EquationTermArray<V, E>> termArrays = new ArrayList<>();
@@ -176,11 +176,11 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
         this.type = Objects.requireNonNull(type);
         this.elementCount = elementCount;
         this.equationSystem = Objects.requireNonNull(equationSystem);
+        this.fixedJacobianMode = equationSystem.hasFixedIndex();
         elementActive = new boolean[elementCount];
         Arrays.fill(elementActive, true);
         hasSingleEquationTerms = new boolean[elementCount];
         Arrays.fill(hasSingleEquationTerms, false);
-        this.elementNumToColumn = new int[elementCount];
         this.length = elementCount; // all activated initially
     }
 
@@ -200,6 +200,22 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
     }
 
     public int[] getElementNumToColumn() {
+        if (elementNumToColumn == null) {
+            elementNumToColumn = new int[elementCount];
+            if (fixedJacobianMode) {
+                // columns are set one by one by the index
+                Arrays.fill(elementNumToColumn, -1);
+            } else {
+                int column = firstColumn;
+                for (int elementNum = 0; elementNum < elementCount; elementNum++) {
+                    if (elementActive[elementNum]) {
+                        elementNumToColumn[elementNum] = column++;
+                    } else {
+                        elementNumToColumn[elementNum] = -1;
+                    }
+                }
+            }
+        }
         return elementNumToColumn;
     }
 
@@ -233,18 +249,9 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
         return firstColumn;
     }
 
-    public void setAllColumnsInOrder(int firstColumn) {
-        invalidateElementNumToColumn();
+    public void setFirstColumn(int firstColumn) {
         this.firstColumn = firstColumn;
-        elementNumToColumn = new int[elementCount];
-        int column = firstColumn;
-        for (int elementNum = 0; elementNum < elementCount; elementNum++) {
-            if (elementActive[elementNum]) {
-                elementNumToColumn[elementNum] = column++;
-            } else {
-                elementNumToColumn[elementNum] = -1;
-            }
-        }
+        invalidateElementNumToColumn();
     }
 
     public int getLength() {
@@ -329,11 +336,10 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
 
             @Override
             public void setColumn(int column) {
-                if (elementNumToColumn == null) {
-                    elementNumToColumn = new int[elementCount];
-                    Arrays.fill(elementNumToColumn, -1);
+                if (!fixedJacobianMode) {
+                    throw new PowsyblException("Column of an equation of an equation array can only be set with a fixed index");
                 }
-                elementNumToColumn[elementNum] = column;
+                getElementNumToColumn()[elementNum] = column;
                 columnToElementNum = null;
             }
 
@@ -407,16 +413,22 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
             }
 
             @Override
-            public int[] getVariableRowIndices() {
-                int begin = matrixElementIndexes.indicesStartByEquation[elementNum];
+            public int[] getVariableRows() {
                 int count = matrixElementIndexes.indicesCountByEquation[elementNum];
+                if (count == 0) {
+                    return new int[0];
+                }
+                int begin = matrixElementIndexes.indicesStartByEquation[elementNum];
                 return matrixElementIndexes.rows.toArray(begin, count);
             }
 
             @Override
-            public void replaceMatrixElementIndices(int[] newMatrixElementIndices) {
+            public void setMatrixElementIndexes(int[] newMatrixElementIndexes) {
+                if (newMatrixElementIndexes.length != matrixElementIndexes.indicesCountByEquation[elementNum]) {
+                    throw new PowsyblException("Bad number of matrix element indexes for " + this + ": " + newMatrixElementIndexes.length);
+                }
                 int i = matrixElementIndexes.indicesStartByEquation[elementNum];
-                for (int newMatrixElementIndex : newMatrixElementIndices) {
+                for (int newMatrixElementIndex : newMatrixElementIndexes) {
                     matrixElementIndexes.indexes.setQuick(i, newMatrixElementIndex);
                     i++;
                 }
@@ -529,6 +541,7 @@ public class EquationArray<V extends Enum<V> & Quantity, E extends Enum<E> & Qua
     }
 
     void invalidateEquationDerivativeStructure() {
+        equationDerivativeVector = null;
         matrixElementIndexes.reset();
     }
 

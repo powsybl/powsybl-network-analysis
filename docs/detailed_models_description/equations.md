@@ -190,6 +190,57 @@ In both cases of LCC and VSC, the power flows are impacted by losses of the conv
 The HVDC line losses are calculated assuming nominal DC voltage: $P_{LineLoss} = Ri^2$ with $i = P_1 / V$ with $R$ being the HVDC line resistance, $P_1$ being the active power at the output of the controller
 station and $V$ being the HVDC nominal voltage (equals 1 per unit).
 
+### Fixed Jacobian matrix structure
+
+The equations that are solved change during a calculation: a bus is switched from PV to PQ when its generators reach a
+reactive power limit, a remote control is taken over by another kind of equipment, a transformer stops controlling when
+its tap is frozen, equipment is lost in a security analysis... With the usual Jacobian matrix, which only contains the
+equations and the variables that are active, each of these switches changes the rows, the columns and the non-zero
+elements of the matrix: it has to be rebuilt and its LU decomposition has to be fully computed again, including its
+symbolic part.
+
+When the [`fixedJacobian`](../loadflow/parameters.md#fixedjacobian) parameter is activated, the structure of the matrix
+does not depend on the equations that are active anymore:
+- All the variables have a row, which is given once and for all. Each variable also owns the column which has the same
+  index as its row.
+- Each equation is paired with a variable and fills the column of this variable. Equations that are alternatives of each
+  other are paired with the same variable: as only one of them is active at a time, the column contains the union of
+  their non-zero elements, and switching from one to the other only changes values.
+- When a variable is not used anymore by any active equation (the voltage of a bus lost by a contingency for instance),
+  all the equations it is paired with are inactive too: its row and its column are kept, with only an identity element at
+  the diagonal.
+
+The matrix is then only rebuilt when equations are created or removed, which is far less frequent (when the reactive
+power distribution equations of a shared voltage control have to be recreated for instance). In all the other cases only
+its values are updated and the LU decomposition is updated incrementally: the symbolic part is reused, and the pivots
+too as long as they are numerically stable enough.
+
+Equations and variables are paired as follows, a variable and the equations it is paired with being always attached to
+the same element (except for a phase control, where they are attached to the controller and to the controlled branch):
+
+| Variable | Paired equations (only one is active at a time) |
+|---|---|
+| Voltage angle of a bus | active power balance, angle target (reference bus), slack distribution (when there are several slack buses) |
+| Voltage magnitude of a bus | reactive power balance, voltage target (local voltage control), reactive power distribution (controller bus of a remote control) |
+| Total reactive power $Q^{tot}$ of a remote generator voltage control | voltage target of the controlled bus, $Q^{tot} = 0$ |
+| Total reactive power $Q^{tot}$ of a generator remote reactive power control | reactive power target of the controlled branch, $Q^{tot} = 0$ |
+| Voltage ratio of a transformer | constant ratio, ratio distribution (transformer controlling voltage) |
+| Common ratio $x^{com}$ of a transformer voltage control | voltage target of the controlled bus, $x^{com} = 0$ |
+| Susceptance of a shunt compensator | constant susceptance, susceptance distribution (shunt compensator controlling voltage) |
+| Common susceptance $x^{com}$ of a shunt voltage control | voltage target of the controlled bus, $x^{com} = 0$ |
+| Phase shift of a transformer | constant phase shift, active power target of the controlled branch |
+| Dummy active (resp. reactive) power of a zero impedance branch | angle (resp. voltage magnitude) equality, dummy power set to zero |
+
+This is where the model of [shared remote voltage controls](#shared-remote-voltage-control) is needed: as the equations
+of a control are always switched by pair on the same element, each of them has an alternative to share its column with.
+
+The voltage target of a bus is the only equation that is paired with several variables, because the variable it
+determines depends on the equipment that is holding the voltage: the voltage magnitude of the bus for a local control,
+or the total reactive power, the common ratio or the common susceptance of the control for the other ones. Its non-zero
+elements are part of each of these columns, and it fills the one which is not used by another active equation. In the
+same way, the angle target of a reference bus which is not a slack bus fills the column of the angle of the first slack
+bus, which has no active power balance.
+
 ## DC flows computing
 
 The DC flows computing relies on several classical assumptions to build a model where the active power flowing through a line depends linearly on the voltage angles at its ends.

@@ -8,7 +8,6 @@
 package com.powsybl.na.equations;
 
 import com.google.common.base.Stopwatch;
-import com.powsybl.commons.PowsyblException;
 import com.powsybl.math.matrix.DenseMatrix;
 import com.powsybl.math.matrix.LUDecomposition;
 import com.powsybl.math.matrix.Matrix;
@@ -17,7 +16,6 @@ import com.powsybl.math.matrix.MatrixFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Iterator;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
@@ -54,10 +52,14 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     private Status status = Status.STRUCTURE_INVALID;
 
+    // builds and updates the matrix according to the way the index of the equation system gives rows and columns
+    private final JacobianMatrixFiller filler;
+
     public JacobianMatrix(EquationSystem<V, E> equationSystem, MatrixFactory matrixFactory, boolean invalidateValuesWhenStateUpdate) {
         this.equationSystem = Objects.requireNonNull(equationSystem);
         this.matrixFactory = Objects.requireNonNull(matrixFactory);
         this.invalidateValuesWhenStateUpdate = invalidateValuesWhenStateUpdate;
+        this.filler = equationSystem.getIndex().createJacobianMatrixFiller();
         equationSystem.getIndex().addListener(this);
         equationSystem.getStateVector().addListener(this);
     }
@@ -70,6 +72,14 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
         return matrixFactory;
     }
 
+    /**
+     * Status to set when equations or variables have been activated or deactivated: the structure of the matrix has
+     * changed, unless it does not depend on them.
+     */
+    private Status getStatusOnActivationChange() {
+        return filler.isStructureFixed() ? Status.VALUES_AND_ZEROS_INVALID : Status.STRUCTURE_INVALID;
+    }
+
     protected void updateStatus(Status status) {
         if (status.ordinal() > this.status.ordinal()) {
             this.status = status;
@@ -78,12 +88,12 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     @Override
     public void onEquationChange(SingleEquation<V, E> equation, ChangeType changeType) {
-        updateStatus(Status.STRUCTURE_INVALID);
+        updateStatus(getStatusOnActivationChange());
     }
 
     @Override
     public void onVariableChange(Variable<V> variable, ChangeType changeType) {
-        updateStatus(Status.STRUCTURE_INVALID);
+        updateStatus(getStatusOnActivationChange());
     }
 
     @Override
@@ -93,7 +103,7 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     @Override
     public void onEquationArrayChange(EquationArray<V, E> equationArray, ChangeType changeType) {
-        updateStatus(Status.STRUCTURE_INVALID);
+        updateStatus(getStatusOnActivationChange());
     }
 
     @Override
@@ -119,45 +129,7 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
     }
 
     protected void initDer() {
-        Stopwatch stopwatch = Stopwatch.createStarted();
-        int rowCount = equationSystem.getIndex().getRowCount();
-        int columnCount = equationSystem.getIndex().getColumnCount();
-
-        int estimatedNonZeroValueCount = rowCount * 3;
-        matrix = matrixFactory.create(rowCount, columnCount, estimatedNonZeroValueCount);
-
-        // When initializing the matrix, it must be filled in the column order (in case of SparseMatrix)
-        //
-        // SingleEquations are sorted by their column number
-        // EquationArrays are sorted by their first column number (and all following column numbers are contiguous for a defined length)
-        //
-        // Example of EquationSystemIndex organization (e.g. in Fast Decoupled) with each index (corresponding to unique column number) :
-        //   0    |   1    | ... | 12 | 13 | ... | 31 | 32 | 33 | ... | 51 |   52   |   53   | ... | 64 | ... | 83 | 84 | ... | 101 |  <-- index
-        // Single | Single | ... |        Array       |        Array       | Single | Single | ... |     Array     |      Array     |
-
-        Iterator<SingleEquation<V, E>> itSortedSingleEquation = equationSystem.getIndex().getSortedSingleEquationsToSolve().iterator();
-        Iterator<EquationArray<V, E>> itSortedEquationArray = equationSystem.getIndex().getSortedEquationArraysToSolve().iterator();
-
-        SingleEquation<V, E> eq = itSortedSingleEquation.hasNext() ? itSortedSingleEquation.next() : null;
-        EquationArray<V, E> eqArray = itSortedEquationArray.hasNext() ? itSortedEquationArray.next() : null;
-        int index = 0; // index is either the column number of SingleEquation, either the first column of EquationArray
-        while (eq != null || eqArray != null) {
-            while (eq != null && index == eq.getColumn()) { // Compute derivatives of all SingleEquations until next EquationArray
-                final int column = index;
-                eq.der((variable, value, matrixElementIndex) -> {
-                    int row = variable.getRow();
-                    return matrix.addAndGetIndex(row, column, value);
-                });
-                index++;
-                eq = itSortedSingleEquation.hasNext() ? itSortedSingleEquation.next() : null;
-            }
-            while (eqArray != null && index == eqArray.getFirstColumn()) { // Compute derivatives of next EquationArrays
-                eqArray.der(matrix, true, true);
-                index += eqArray.getLength();
-                eqArray = itSortedEquationArray.hasNext() ? itSortedEquationArray.next() : null;
-            }
-        }
-        LOGGER.debug(PERFORMANCE_MARKER, "Jacobian matrix built in {} us", stopwatch.elapsed(TimeUnit.MICROSECONDS));
+        matrix = filler.init(matrixFactory);
     }
 
     private void clearLu() {
@@ -173,18 +145,7 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
     }
 
     protected void updateDer(boolean termActiveStatusesHaveChanged) {
-        Stopwatch stopwatch = Stopwatch.createStarted();
-        matrix.reset();
-        for (SingleEquation<V, E> eq : equationSystem.getIndex().getSortedSingleEquationsToSolve()) {
-            eq.der((variable, value, matrixElementIndex) -> {
-                matrix.addAtIndex(matrixElementIndex, value);
-                return matrixElementIndex; // don't change element index
-            });
-        }
-        for (var eq : equationSystem.getIndex().getSortedEquationArraysToSolve()) {
-            eq.der(matrix, false, termActiveStatusesHaveChanged);
-        }
-        LOGGER.debug(PERFORMANCE_MARKER, "Jacobian matrix values updated in {} us", stopwatch.elapsed(TimeUnit.MICROSECONDS));
+        filler.update(matrix, termActiveStatusesHaveChanged);
     }
 
     private void updateLu(boolean allowIncrementalUpdate) {
@@ -199,13 +160,20 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     private void updateValues(boolean termActiveStatusesHaveChanged) {
         updateDer(termActiveStatusesHaveChanged);
-        boolean allowIncrementalUpdate = true; //!termActiveStatusesHaveChanged;
+        // when the structure of the matrix does not change when equations are switched, an incremental update can
+        // always be tried: LU decomposition falls back to a full one if it is not numerically stable enough
+        boolean allowIncrementalUpdate = filler.isStructureFixed() || !termActiveStatusesHaveChanged;
         try {
             updateLu(allowIncrementalUpdate);
         } catch (MatrixException ex) {
             if (allowIncrementalUpdate) {
                 // Try another time without incremental
-                LOGGER.warn("Exception when updating LU matrix in incremental mode. Retrying without incremental mode");
+                if (filler.isStructureFixed()) {
+                    // expected when equations have been switched: a pivot of the previous decomposition can be zero
+                    LOGGER.debug("LU matrix cannot be updated in incremental mode. Retrying without incremental mode");
+                } else {
+                    LOGGER.warn("Exception when updating LU matrix in incremental mode. Retrying without incremental mode");
+                }
                 updateLu(false);
             } else {
                 // Rethrow the exception
@@ -252,12 +220,7 @@ public class JacobianMatrix<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
      * @throws com.powsybl.commons.PowsyblException if the equation system is not square
      */
     public void checkSquare() {
-        int rowCount = equationSystem.getIndex().getRowCount();
-        int columnCount = equationSystem.getIndex().getColumnCount();
-        if (rowCount != columnCount) {
-            throw new PowsyblException("Expected to have same number of equations (" + columnCount
-                    + ") and variables (" + rowCount + ")");
-        }
+        filler.checkSolvable();
     }
 
     private LUDecomposition getLUDecomposition() {

@@ -96,14 +96,14 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
             equation.setColumn(columnCount++);
         }
         for (EquationArray<V, E> equationArray : equationArrays) {
-            equationArray.setAllColumnsInOrder(columnCount);
+            equationArray.setFirstColumn(columnCount);
             columnCount += equationArray.getLength();
             columnCountFromArrayEquations += equationArray.getLength();
             sortedEquationArraysToSolve.add(equationArray);
         }
     }
 
-    protected void updateEquationsToSolve() {
+    private void updateEquationsToSolve() {
         updateEquationsToSolve(null);
     }
 
@@ -138,7 +138,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
 
     }
 
-    protected void updateVariablesToFind() {
+    private void updateVariablesToFind() {
         updateVariablesToFind(null);
     }
 
@@ -165,11 +165,12 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
     }
 
     protected void update() {
-        if (!variablesIndexValid) {
-            updateVariablesToFind();
-        }
         if (!equationsIndexValid) {
             updateEquationsToSolve();
+        }
+
+        if (!variablesIndexValid) {
+            updateVariablesToFind();
         }
     }
 
@@ -180,13 +181,9 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         updateVariablesToFind(isVariableSeparatedInFirstPart);
     }
 
-    protected void addTerm(SingleEquationTerm<V, E> term) {
+    private void addTerm(SingleEquationTerm<V, E> term) {
         notifyEquationTermChange(term);
         addVariables(term.getVariables());
-    }
-
-    protected void activateVariable(Variable<V> variable) {
-        // do nothing
     }
 
     private void addVariables(List<Variable<V>> variables) {
@@ -196,7 +193,6 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
                 variableRefCount = new MutableInt(1);
                 sortedMapVariablesToFindRefCount.put(variable, variableRefCount);
                 variablesIndexValid = false;
-                activateVariable(variable);
                 notifyVariableChange(variable, EquationSystemIndexListener.ChangeType.ADDED);
             } else {
                 variableRefCount.increment();
@@ -204,7 +200,7 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         }
     }
 
-    protected void addEquation(SingleEquation<V, E> equation) {
+    private void addEquation(SingleEquation<V, E> equation) {
         sortedSetSingleEquationsToSolve.add(equation);
         equationsIndexValid = false;
         for (SingleEquationTerm<V, E> term : equation.getTerms()) {
@@ -215,11 +211,14 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         notifyEquationChange(equation, EquationSystemIndexListener.ChangeType.ADDED);
     }
 
-    protected void removeTerm(SingleEquationTerm<V, E> term) {
+    private void removeTerm(SingleEquationTerm<V, E> term) {
         notifyEquationTermChange(term);
         removeVariables(term.getVariables());
     }
 
+    /**
+     * Called when a variable is not used anymore by any active equation.
+     */
     protected void deactivateVariableRow(Variable<V> variable) {
         variable.setRow(-1);
     }
@@ -239,6 +238,9 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         }
     }
 
+    /**
+     * Called when an equation is deactivated or removed.
+     */
     protected void deactivateEquation(SingleEquation<V, E> equation) {
         equation.setColumn(-1);
     }
@@ -425,6 +427,37 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
     public List<Variable<V>> getSortedVariablesToFind() {
         update();
         return sortedVariablesToFind;
+    }
+
+    /**
+     * Check if rows and columns are fixed, meaning that they do not depend on the activation status of variables and
+     * equations.
+     */
+    public boolean isFixed() {
+        return false;
+    }
+
+    /**
+     * Create the object that builds and updates a Jacobian matrix according to the rows and columns of this index.
+     */
+    public JacobianMatrixFiller createJacobianMatrixFiller() {
+        return new DefaultJacobianMatrixFiller<>(equationSystem);
+    }
+
+    /**
+     * Get all the variables that have a row: the variables to find, plus, with a fixed index, the ones that are not
+     * used anymore by any active equation.
+     */
+    public List<Variable<V>> getVariablesWithRow() {
+        return getSortedVariablesToFind();
+    }
+
+    /**
+     * Get the number of equations to solve. It is the number of columns, except with a fixed index where some of the
+     * columns have no equation.
+     */
+    public int getEquationToSolveCount() {
+        return getColumnCount();
     }
 
     public int getColumnCount() {

@@ -86,7 +86,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
         Arrays.fill(branchVector.v2Row, -1);
         Arrays.fill(branchVector.ph2Row, -1);
 
-        for (Variable<AcVariableType> v : equationSystem.getVariableSet().getVariables()) {
+        for (Variable<AcVariableType> v : equationSystem.getIndex().getVariablesWithRow()) {
             int num = v.getElementNum();
             int row = v.getRow();
             switch (v.getType()) {

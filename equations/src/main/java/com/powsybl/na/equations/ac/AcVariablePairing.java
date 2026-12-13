@@ -7,162 +7,145 @@
  */
 package com.powsybl.na.equations.ac;
 
-import com.powsybl.commons.PowsyblException;
-import com.powsybl.na.equations.*;
-import com.powsybl.na.network.*;
-import org.apache.commons.lang3.tuple.Pair;
+import com.powsybl.na.equations.EquationSystem;
+import com.powsybl.na.equations.Variable;
+import com.powsybl.na.equations.VariablePairing;
+import com.powsybl.na.network.ElementType;
+import com.powsybl.na.network.LfBranch;
+import com.powsybl.na.network.LfBus;
+import com.powsybl.na.network.LfNetwork;
+import com.powsybl.na.network.LfSynchronousNetwork;
 
-import java.util.*;
-import java.util.function.Consumer;
-
-import static com.powsybl.na.equations.ac.AcEquationType.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
 /**
+ * Pairing of the equations with the variables of an AC equation system.
+ *
+ * <p>Equations that are alternatives of each other are attached to the same element and are paired with the same
+ * variable of this element:</p>
+ * <table>
+ *     <caption>Variables and their paired equations</caption>
+ *     <tr><th>Variable</th><th>Paired equations</th></tr>
+ *     <tr><td>{@code BUS_PHI}</td><td>{@code BUS_TARGET_P}, {@code BUS_TARGET_PHI}, {@code BUS_DISTR_SLACK_P}</td></tr>
+ *     <tr><td>{@code BUS_V}</td><td>{@code BUS_TARGET_Q}, {@code DISTR_Q}, {@code BUS_TARGET_V} (local voltage control)</td></tr>
+ *     <tr><td>{@code BUS_TOTAL_Q}</td><td>{@code BUS_TARGET_V} (remote generator voltage control), {@code BUS_TOTAL_Q_ZERO}</td></tr>
+ *     <tr><td>{@code BUS_COMMON_RHO}</td><td>{@code BUS_TARGET_V} (transformer voltage control), {@code BUS_COMMON_RHO_ZERO}</td></tr>
+ *     <tr><td>{@code BUS_COMMON_SHUNT_B}</td><td>{@code BUS_TARGET_V} (shunt voltage control), {@code BUS_COMMON_SHUNT_B_ZERO}</td></tr>
+ *     <tr><td>{@code BRANCH_TOTAL_Q}</td><td>{@code BRANCH_TARGET_Q1}, {@code BRANCH_TARGET_Q2}, {@code BRANCH_TOTAL_Q_ZERO}</td></tr>
+ *     <tr><td>{@code BRANCH_RHO1}</td><td>{@code BRANCH_TARGET_RHO1}, {@code DISTR_RHO}</td></tr>
+ *     <tr><td>{@code BRANCH_ALPHA1}</td><td>{@code BRANCH_TARGET_ALPHA1}, {@code BRANCH_TARGET_P1} and {@code BRANCH_TARGET_P2} of the controlled branch</td></tr>
+ *     <tr><td>{@code SHUNT_B}</td><td>{@code SHUNT_TARGET_B}, {@code DISTR_SHUNT_B}</td></tr>
+ *     <tr><td>{@code DUMMY_P}</td><td>{@code ZERO_PHI}, {@code DUMMY_TARGET_P}</td></tr>
+ *     <tr><td>{@code DUMMY_Q}</td><td>{@code ZERO_V}, {@code DUMMY_TARGET_Q}</td></tr>
+ * </table>
+ *
+ * <p>The voltage target of a bus is the only equation which is paired with several variables, as the variable it
+ * determines depends on the kind of equipment that is holding the voltage. It is also the case of the angle target of
+ * a reference bus which is not a slack bus: it is then paired with the angle of the first slack bus, which has no
+ * active power balance.</p>
+ *
+ * <p>Asymmetrical and AC/DC equation systems are not supported.</p>
+ *
  * @author Gautier Bureau {@literal <gautier.bureau at rte-france.com>}
+ * @author Sylvestre Prabakaran {@literal <sylvestre.prabakaran at rte-france.com>}
  */
 public final class AcVariablePairing implements VariablePairing<AcVariableType, AcEquationType> {
 
+    private static final List<AcVariableType> BUS_TARGET_V_CANDIDATE_TYPES = List.of(AcVariableType.BUS_V,
+                                                                                     AcVariableType.BUS_TOTAL_Q,
+                                                                                     AcVariableType.BUS_COMMON_RHO,
+                                                                                     AcVariableType.BUS_COMMON_SHUNT_B);
+
     private final LfNetwork network;
-
-    private boolean pairingValid = false;
-
-    private EquationSystem<AcVariableType, AcEquationType> equationSystem;
-
-    private final Map<Variable<AcVariableType>, Set<Pair<AcEquationType, Integer>>> alternativeEquationsMap = new TreeMap<>();
 
     public AcVariablePairing(LfNetwork network) {
         this.network = Objects.requireNonNull(network);
     }
 
-    public void setEquationSystem(EquationSystem<AcVariableType, AcEquationType> equationSystem) {
-        this.equationSystem = equationSystem;
+    /**
+     * Check that the fixed Jacobian matrix structure is supported for a network.
+     */
+    public static boolean isSupported(LfNetwork network) {
+        return network.getDcBuses().isEmpty() && network.getVoltageSourceConverters().isEmpty();
     }
 
     @Override
-    public void invalidatePairing() {
-        pairingValid = false;
-    }
-
-    @Override
-    public AcVariableType variableType(AcEquationType equationType) {
-        return switch (equationType) {
-            case BUS_TARGET_P, BUS_TARGET_PHI, BUS_DISTR_SLACK_P -> AcVariableType.BUS_PHI;
-            case BUS_TARGET_Q, BUS_TARGET_V, DISTR_Q -> AcVariableType.BUS_V;
-            case SHUNT_TARGET_B, DISTR_SHUNT_B -> AcVariableType.SHUNT_B;
-            case BRANCH_TARGET_ALPHA1, BRANCH_TARGET_P1, BRANCH_TARGET_P2 -> AcVariableType.BRANCH_ALPHA1;
-            case BRANCH_TARGET_RHO1, DISTR_RHO -> AcVariableType.BRANCH_RHO1;
-            case DUMMY_TARGET_P, ZERO_PHI -> AcVariableType.DUMMY_P;
-            case DUMMY_TARGET_Q, ZERO_V -> AcVariableType.DUMMY_Q;
-            default -> null;
-        };
-    }
-
-    @Override
-    public ElementType getBlockIndexingElementType() {
+    public ElementType getBlockElementType() {
         return ElementType.BUS;
     }
 
-    public void buildVariablePairings() {
-        Set<Pair<AcEquationType, Integer>> activeEquationInfos = new HashSet<>();
-        Set<Pair<AcEquationType, Integer>> inactiveEquationInfos = new HashSet<>();
-        alternativeEquationsMap.clear();
-        for (SingleEquation<AcVariableType, AcEquationType> eq : equationSystem.getEquations()) {
-            (eq.isActive() ? activeEquationInfos : inactiveEquationInfos).add(Pair.of(eq.getType(), eq.getElementNum()));
-        }
-        for (EquationArray<AcVariableType, AcEquationType> eqArray : equationSystem.getEquationArrays()) {
-            for (int elementNum = 0; elementNum < eqArray.getElementCount(); elementNum++) {
-                (eqArray.isElementActive(elementNum) ? activeEquationInfos : inactiveEquationInfos).add(Pair.of(eqArray.getType(), elementNum));
-            }
-        }
-        VariableSet<AcVariableType> variableSet = equationSystem.getVariableSet();
-        for (Pair<AcEquationType, Integer> activeEq : activeEquationInfos) {
-            Variable<AcVariableType> variable = variableSet.getVariable(activeEq.getRight(), variableType(activeEq.getLeft()));
-            Set<Pair<AcEquationType, Integer>> alternatives = alternativeEquationsMap.computeIfAbsent(variable, v -> new HashSet<>());
-            alternatives.add(activeEq);
-        }
-        boolean everyVariableHasOneEquation = alternativeEquationsMap.values().stream().allMatch(s -> s.size() == 1);
-        if (!everyVariableHasOneEquation) {
-            alternativeEquationsMap.entrySet().stream()
-                    .filter(e -> e.getValue().size() != 1)
-                    .forEach(e -> System.out.println(e.getKey() + " is paired with " + e.getValue().size() + " active equation(s) :\n" + e.getValue().toString()));
-            throw new PowsyblException("Error when pairing variables with equations");
-        }
-        for (Pair<AcEquationType, Integer> inactiveEq : inactiveEquationInfos) {
-            Variable<AcVariableType> variable = variableSet.getVariable(inactiveEq.getRight(), variableType(inactiveEq.getLeft()));
-            Set<Pair<AcEquationType, Integer>> alternatives = alternativeEquationsMap.computeIfAbsent(variable, v -> new HashSet<>());
-            alternatives.add(inactiveEq);
-        }
-        pairingValid = true;
-    }
-
     @Override
-    public List<AcVariableType> getVariablesToSortInBlockIndexing() {
+    public List<AcVariableType> getBlockVariableTypes() {
         return List.of(AcVariableType.BUS_PHI, AcVariableType.BUS_V);
     }
 
     @Override
-    public Set<Pair<AcEquationType, Integer>> getAlternativeEquations(Variable<AcVariableType> v) {
-        if (!pairingValid) {
-            buildVariablePairings();
-        }
-        return alternativeEquationsMap.getOrDefault(v, Collections.emptySet());
-    }
-
-    public boolean fixesVariable(AcEquationType equationType) {
-        return switch (equationType) {
-            case BUS_TARGET_P, BUS_TARGET_Q, BRANCH_TARGET_P1, BRANCH_TARGET_P2, ZERO_PHI, ZERO_V -> false;
-            default -> true;
-        };
-    }
-
-    public void forEachControllerVariable(ControllerVariableConsumer<AcVariableType, AcEquationType> consumer) {
-        for (LfBus bus : network.getBuses()) {
-            for (VoltageControl<?> voltageControl : bus.getVoltageControls()) {
-                if (voltageControl.getControlledBus() == bus) {
-                    forEachController(voltageControl, controller -> {
-                        AcVariableType variableType = controlVariableType(controller);
-                        if (variableType != null) {
-                            consumer.accept(BUS_TARGET_Q, bus.getNum(), variableType, controller.getNum());
+    public List<Variable<AcVariableType>> getCandidateVariables(EquationSystem<AcVariableType, AcEquationType> equationSystem,
+                                                                AcEquationType equationType, int equationElementNum) {
+        List<Variable<AcVariableType>> candidates = new ArrayList<>(1);
+        switch (equationType) {
+            case BUS_TARGET_P, BUS_DISTR_SLACK_P ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.BUS_PHI, candidates);
+            case BUS_TARGET_PHI -> {
+                addCandidate(equationSystem, equationElementNum, AcVariableType.BUS_PHI, candidates);
+                // when reference bus is not a slack bus, its active power balance is already paired with its angle:
+                // angle target is then paired with the angle of a slack bus, which has no active power balance
+                LfBus referenceBus = network.getBus(equationElementNum);
+                if (!referenceBus.isSlack()) {
+                    for (LfSynchronousNetwork synchronousNetwork : network.getSynchronousNetworks()) {
+                        if (synchronousNetwork.getReferenceBus() == referenceBus) {
+                            for (LfBus slackBus : synchronousNetwork.getSlackBuses()) {
+                                addCandidate(equationSystem, slackBus.getNum(), AcVariableType.BUS_PHI, candidates);
+                            }
                         }
-                    });
+                    }
                 }
             }
+            case BUS_TARGET_Q, DISTR_Q ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.BUS_V, candidates);
+            case BUS_TARGET_V -> {
+                for (AcVariableType variableType : BUS_TARGET_V_CANDIDATE_TYPES) {
+                    addCandidate(equationSystem, equationElementNum, variableType, candidates);
+                }
+            }
+            case BUS_TOTAL_Q_ZERO ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.BUS_TOTAL_Q, candidates);
+            case BUS_COMMON_RHO_ZERO ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.BUS_COMMON_RHO, candidates);
+            case BUS_COMMON_SHUNT_B_ZERO ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.BUS_COMMON_SHUNT_B, candidates);
+            case BRANCH_TARGET_Q1, BRANCH_TARGET_Q2, BRANCH_TOTAL_Q_ZERO ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.BRANCH_TOTAL_Q, candidates);
+            case BRANCH_TARGET_RHO1, DISTR_RHO ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.BRANCH_RHO1, candidates);
+            case BRANCH_TARGET_ALPHA1 ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.BRANCH_ALPHA1, candidates);
+            case BRANCH_TARGET_P1, BRANCH_TARGET_P2 -> {
+                // the active power target of a controlled branch is an alternative of the constant phase shift of
+                // its controller branch
+                LfBranch controlledBranch = network.getBranch(equationElementNum);
+                controlledBranch.getPhaseControl().ifPresent(phaseControl ->
+                        addCandidate(equationSystem, phaseControl.getControllerBranch().getNum(), AcVariableType.BRANCH_ALPHA1, candidates));
+            }
+            case SHUNT_TARGET_B, DISTR_SHUNT_B ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.SHUNT_B, candidates);
+            case ZERO_PHI, DUMMY_TARGET_P ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.DUMMY_P, candidates);
+            case ZERO_V, DUMMY_TARGET_Q ->
+                addCandidate(equationSystem, equationElementNum, AcVariableType.DUMMY_Q, candidates);
+            default -> {
+                // not supported: no candidate
+            }
         }
-        for (LfBranch branch : network.getBranches()) {
-            branch.getGeneratorReactivePowerControl().ifPresent(control -> control.getControllerBuses().forEach(controller ->
-                    acceptBothSides(consumer, AcEquationType.BRANCH_TARGET_Q1, AcEquationType.BRANCH_TARGET_Q2,
-                            control.getControlledBranch(), AcVariableType.BUS_V, controller)));
-            branch.getTransformerReactivePowerControl().ifPresent(control ->
-                    acceptBothSides(consumer, AcEquationType.BRANCH_TARGET_Q1, AcEquationType.BRANCH_TARGET_Q2,
-                            control.getControlledBranch(), AcVariableType.BRANCH_RHO1, control.getControllerBranch()));
-            branch.getPhaseControl().ifPresent(control ->
-                    acceptBothSides(consumer, AcEquationType.BRANCH_TARGET_P1, AcEquationType.BRANCH_TARGET_P2,
-                            control.getControlledBranch(), AcVariableType.BRANCH_ALPHA1, control.getControllerBranch()));
-        }
+        return candidates;
     }
 
-    /** The controllers of a voltage control, and those of the controls it is merged with through zero impedance branches. */
-    private static <T extends LfElement> void forEachController(VoltageControl<T> voltageControl, Consumer<LfElement> consumer) {
-        voltageControl.getControllerElements().forEach(consumer);
-        VoltageControl<T> main = voltageControl.getMainVoltageControl();
-        if (main != null) {
-            main.getMergedControllerElements().forEach(consumer);
-        }
-    }
-
-    /** The variable a controller frees when it controls: the voltage of a generator bus, a tap, a susceptance. */
-    private static AcVariableType controlVariableType(LfElement controller) {
-        return switch (controller.getType()) {
-            case BUS -> AcVariableType.BUS_V;
-            case BRANCH -> AcVariableType.BRANCH_RHO1;
-            case SHUNT_COMPENSATOR -> AcVariableType.SHUNT_B;
-            default -> null;
-        };
-    }
-
-    private static void acceptBothSides(ControllerVariableConsumer<AcVariableType, AcEquationType> consumer, AcEquationType side1,
-                                        AcEquationType side2, LfBranch controlled, AcVariableType variableType, LfElement controller) {
-        consumer.accept(side1, controlled.getNum(), variableType, controller.getNum());
-        consumer.accept(side2, controlled.getNum(), variableType, controller.getNum());
+    private static void addCandidate(EquationSystem<AcVariableType, AcEquationType> equationSystem, int elementNum,
+                                     AcVariableType variableType, List<Variable<AcVariableType>> candidates) {
+        equationSystem.getVariableSet().findVariable(elementNum, variableType)
+                .filter(variable -> !candidates.contains(variable))
+                .ifPresent(candidates::add);
     }
 }

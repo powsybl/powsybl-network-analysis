@@ -15,6 +15,8 @@ import com.powsybl.na.equations.*;
 import com.powsybl.na.equations.ac.dcnetwork.*;
 import com.powsybl.na.network.*;
 import com.powsybl.na.network.TransformerPhaseControl.Mode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +31,8 @@ import static com.powsybl.na.equations.EquationTerm.setActive;
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class AcEquationSystemCreator {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AcEquationSystemCreator.class);
 
     protected final LfNetwork network;
 
@@ -1339,12 +1343,22 @@ public class AcEquationSystemCreator {
     }
 
     public EquationSystem<AcVariableType, AcEquationType> create() {
-        //EquationSystem<AcVariableType, AcEquationType> equationSystem = new EquationSystem<>(AcEquationType.class, network);
-        boolean fixedJacobianMode = true;
-        EquationSystem<AcVariableType, AcEquationType> equationSystem = fixedJacobianMode ?
-                new EquationSystem<>(AcEquationType.class, network, new VariableSet<>(), new AcVariablePairing(network)) :
-                new EquationSystem<>(AcEquationType.class, network);
+        boolean fixedJacobian = creationParameters.isFixedJacobian();
+        if (fixedJacobian && !isFixedJacobianSupported()) {
+            LOGGER.warn("Fixed Jacobian matrix is not supported for network {}, a classical one is used", network);
+            fixedJacobian = false;
+        }
+        EquationSystem<AcVariableType, AcEquationType> equationSystem = fixedJacobian
+                ? new EquationSystem<>(AcEquationType.class, network, new AcVariablePairing(network))
+                : new EquationSystem<>(AcEquationType.class, network);
         create(equationSystem);
         return equationSystem;
+    }
+
+    /**
+     * Check if the equation system can be created with a fixed index.
+     */
+    protected boolean isFixedJacobianSupported() {
+        return AcVariablePairing.isSupported(network);
     }
 }
