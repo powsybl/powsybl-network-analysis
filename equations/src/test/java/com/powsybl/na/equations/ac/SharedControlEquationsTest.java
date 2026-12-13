@@ -72,7 +72,7 @@ class SharedControlEquationsTest {
 
     private void assertControlledBusEquations(boolean voltageControlled) {
         assertEquals(voltageControlled, isActive(b4, AcEquationType.BUS_TARGET_V));
-        assertEquals(!voltageControlled, isActive(b4, AcEquationType.DISTR_Q_ZERO));
+        assertEquals(!voltageControlled, isActive(b4, AcEquationType.BUS_TOTAL_Q_ZERO));
         // the reactive power balance of the controlled bus is always active
         assertTrue(isActive(b4, AcEquationType.BUS_TARGET_Q));
     }
@@ -183,7 +183,7 @@ class SharedControlEquationsTest {
         var voltageControl = lfNetwork.getBuses().stream()
                 .flatMap(bus -> bus.getTransformerVoltageControl().stream())
                 .findFirst().orElseThrow();
-        testSharedValue(voltageControl, AcEquationType.DISTR_RHO, AcEquationType.BRANCH_TARGET_RHO1, AcEquationType.DISTR_RHO_ZERO);
+        testSharedValue(voltageControl, AcEquationType.DISTR_RHO, AcEquationType.BRANCH_TARGET_RHO1, AcEquationType.BUS_COMMON_RHO_ZERO);
     }
 
     @Test
@@ -192,7 +192,7 @@ class SharedControlEquationsTest {
         var voltageControl = lfNetwork.getBuses().stream()
                 .flatMap(bus -> bus.getShuntVoltageControl().stream())
                 .findFirst().orElseThrow();
-        testSharedValue(voltageControl, AcEquationType.DISTR_SHUNT_B, AcEquationType.SHUNT_TARGET_B, AcEquationType.DISTR_SHUNT_B_ZERO);
+        testSharedValue(voltageControl, AcEquationType.DISTR_SHUNT_B, AcEquationType.SHUNT_TARGET_B, AcEquationType.BUS_COMMON_SHUNT_B_ZERO);
     }
 
     @Test
@@ -234,7 +234,7 @@ class SharedControlEquationsTest {
             }
             boolean controlled = controllerBuses.stream().anyMatch(LfBus::isGeneratorReactivePowerControlEnabled);
             assertEquals(controlled, isActive(controlledBranch, targetQEqType));
-            assertEquals(!controlled, isActive(controlledBranch, AcEquationType.BRANCH_DISTR_Q_ZERO));
+            assertEquals(!controlled, isActive(controlledBranch, AcEquationType.BRANCH_TOTAL_Q_ZERO));
             assertEquals(columnCount, getColumnCount());
             assertEquals(columnCount, equationSystem.getIndex().getRowCount());
         };

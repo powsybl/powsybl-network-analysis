@@ -219,7 +219,7 @@ public class AcEquationSystemCreator {
         }
 
         // total reactive power is set to zero if there is not any more controller bus sharing it
-        equationSystem.getEquation(controlledBranch.getNum(), AcEquationType.BRANCH_DISTR_Q_ZERO).ifPresent(zeroEq -> {
+        equationSystem.getEquation(controlledBranch.getNum(), AcEquationType.BRANCH_TOTAL_Q_ZERO).ifPresent(zeroEq -> {
             boolean distributed = generatorReactivePowerControl.getControllerBuses().stream()
                     .anyMatch(controllerBus -> equationSystem.getEquation(controllerBus.getNum(), AcEquationType.DISTR_Q)
                             .map(Equation::isActive)
@@ -259,7 +259,7 @@ public class AcEquationSystemCreator {
      * controller bus does not have any impact on the equations of the other controller buses.
      */
     private static void createReactivePowerDistributionEquations(List<LfBus> controllerBuses, LfElement controlledElement,
-                                                                 AcVariableType totalQVarType, AcEquationType distrZeroEqType,
+                                                                 AcVariableType totalQVarType, AcEquationType zeroEqType,
                                                                  EquationSystem<AcVariableType, AcEquationType> equationSystem,
                                                                  AcEquationSystemCreationParameters creationParameters) {
         Variable<AcVariableType> totalQ = equationSystem.getVariable(controlledElement.getNum(), totalQVarType);
@@ -275,7 +275,7 @@ public class AcEquationSystemCreator {
                 updateBranchEquations(branch);
             }
         }
-        equationSystem.createEquation(controlledElement, distrZeroEqType)
+        equationSystem.createEquation(controlledElement, zeroEqType)
                 .addTerm(totalQ.createTerm())
                 .setActive(false);
     }
@@ -284,14 +284,14 @@ public class AcEquationSystemCreator {
                                                                                         EquationSystem<AcVariableType, AcEquationType> equationSystem,
                                                                                         AcEquationSystemCreationParameters creationParameters) {
         createReactivePowerDistributionEquations(voltageControl.getMergedControllerElements(), voltageControl.getControlledBus(),
-                AcVariableType.BUS_DISTR_Q, AcEquationType.DISTR_Q_ZERO, equationSystem, creationParameters);
+                AcVariableType.BUS_TOTAL_Q, AcEquationType.BUS_TOTAL_Q_ZERO, equationSystem, creationParameters);
     }
 
     private static void createGeneratorReactivePowerDistributionEquations(GeneratorReactivePowerControl generatorReactivePowerControl,
                                                                           EquationSystem<AcVariableType, AcEquationType> equationSystem,
                                                                           AcEquationSystemCreationParameters creationParameters) {
         createReactivePowerDistributionEquations(generatorReactivePowerControl.getControllerBuses(), generatorReactivePowerControl.getControlledBranch(),
-                AcVariableType.BRANCH_DISTR_Q, AcEquationType.BRANCH_DISTR_Q_ZERO, equationSystem, creationParameters);
+                AcVariableType.BRANCH_TOTAL_Q, AcEquationType.BRANCH_TOTAL_Q_ZERO, equationSystem, creationParameters);
     }
 
     private static void removeEquationAndCleanElement(LfNetwork network, EquationSystem<AcVariableType, AcEquationType> equationSystem, int elementNum, AcEquationType equationType) {
@@ -307,7 +307,7 @@ public class AcEquationSystemCreator {
     public static void recreateReactivePowerDistributionEquations(LfNetwork network, GeneratorVoltageControl voltageControl,
                                                                   EquationSystem<AcVariableType, AcEquationType> equationSystem,
                                                                   AcEquationSystemCreationParameters parameters) {
-        removeDistributionEquations(network, voltageControl, equationSystem, AcEquationType.DISTR_Q, AcEquationType.DISTR_Q_ZERO);
+        removeDistributionEquations(network, voltageControl, equationSystem, AcEquationType.DISTR_Q, AcEquationType.BUS_TOTAL_Q_ZERO);
         if (!voltageControl.isLocalControl()) {
             createGeneratorVoltageControlReactivePowerDistributionEquations(voltageControl, equationSystem, parameters);
         }
@@ -320,13 +320,13 @@ public class AcEquationSystemCreator {
      *     <li>At each controller element, the distribution equation is active when the element controls voltage, else
      *     the control equation is active (the one that holds the controller variable constant).</li>
      *     <li>At controlled bus, the voltage target equation is active when at least one controller element controls
-     *     voltage, else the distribution zero equation is active (the one that holds the shared variable to zero).</li>
+     *     voltage, else the zero equation is active (the one that holds the total or common variable to zero).</li>
      * </ul>
      */
     static <T extends LfElement> void updateRemoteVoltageControlEquations(VoltageControl<T> voltageControl,
                                                                           EquationSystem<AcVariableType, AcEquationType> equationSystem,
                                                                           AcEquationType distrEqType, AcEquationType ctrlEqType,
-                                                                          AcEquationType distrZeroEqType) {
+                                                                          AcEquationType zeroEqType) {
         checkNotDependentVoltageControl(voltageControl);
 
         LfBus controlledBus = voltageControl.getControlledBus();
@@ -389,8 +389,8 @@ public class AcEquationSystemCreator {
             }
         }
 
-        // shared variable is set to zero if there is not any more controller element sharing it
-        equationSystem.getEquation(controlledBus.getNum(), distrZeroEqType).ifPresent(zeroEq -> {
+        // total or common variable is set to zero if there is not any more controller element using it
+        equationSystem.getEquation(controlledBus.getNum(), zeroEqType).ifPresent(zeroEq -> {
             boolean distributed = voltageControl.getMergedControllerElements().stream()
                     .anyMatch(controllerElement -> equationSystem.getEquation(controllerElement.getNum(), distrEqType)
                             .map(Equation::isActive)
@@ -402,37 +402,37 @@ public class AcEquationSystemCreator {
     /**
      * Distribution of a voltage control between controller elements that have to keep the same value of their
      * controller variable (ratio of a transformer, susceptance of a shunt), modeled with one additional variable per
-     * voltage control: the shared value.
+     * voltage control: the common value.
      * <ul>
-     *     <li>At each controller element i, the distribution equation is {@code x_i - shared = 0}.</li>
-     *     <li>At controlled bus, the zero equation is {@code shared = 0}.</li>
+     *     <li>At each controller element i, the distribution equation is {@code x_i - common = 0}.</li>
+     *     <li>At controlled bus, the zero equation is {@code common = 0}.</li>
      * </ul>
      * See {@link #updateRemoteVoltageControlEquations} for the activation of these equations.
      */
-    private static <T extends LfElement> void createSharedValueDistributionEquations(VoltageControl<T> voltageControl,
+    private static <T extends LfElement> void createCommonValueDistributionEquations(VoltageControl<T> voltageControl,
                                                                                      EquationSystem<AcVariableType, AcEquationType> equationSystem,
-                                                                                     AcVariableType controllerVarType, AcVariableType sharedVarType,
-                                                                                     AcEquationType distrEqType, AcEquationType distrZeroEqType) {
+                                                                                     AcVariableType controllerVarType, AcVariableType commonVarType,
+                                                                                     AcEquationType distrEqType, AcEquationType zeroEqType) {
         LfBus controlledBus = voltageControl.getControlledBus();
-        Variable<AcVariableType> shared = equationSystem.getVariable(controlledBus.getNum(), sharedVarType);
+        Variable<AcVariableType> common = equationSystem.getVariable(controlledBus.getNum(), commonVarType);
         for (T controllerElement : voltageControl.getMergedControllerElements()) {
             equationSystem.createEquation(controllerElement, distrEqType)
                     .addTerm(equationSystem.getVariable(controllerElement.getNum(), controllerVarType).createTerm())
-                    .addTerm(shared.<AcEquationType>createTerm().minus());
+                    .addTerm(common.<AcEquationType>createTerm().minus());
         }
-        equationSystem.createEquation(controlledBus, distrZeroEqType)
-                .addTerm(shared.createTerm())
+        equationSystem.createEquation(controlledBus, zeroEqType)
+                .addTerm(common.createTerm())
                 .setActive(false);
     }
 
     private static <T extends LfElement> void removeDistributionEquations(LfNetwork network, VoltageControl<T> voltageControl,
                                                                           EquationSystem<AcVariableType, AcEquationType> equationSystem,
-                                                                          AcEquationType distrEqType, AcEquationType distrZeroEqType) {
+                                                                          AcEquationType distrEqType, AcEquationType zeroEqType) {
         for (T controllerElement : voltageControl.getMergedControllerElements()) {
             removeEquationAndCleanElement(network, equationSystem, controllerElement.getNum(), distrEqType);
         }
         for (LfBus controlledBus : voltageControl.getMergedControlledBuses()) {
-            removeEquationAndCleanElement(network, equationSystem, controlledBus.getNum(), distrZeroEqType);
+            removeEquationAndCleanElement(network, equationSystem, controlledBus.getNum(), zeroEqType);
         }
     }
 
@@ -506,7 +506,7 @@ public class AcEquationSystemCreator {
         // ensure reactive keys are up-to-date
         voltageControl.updateReactiveKeys();
 
-        updateRemoteVoltageControlEquations(voltageControl, equationSystem, AcEquationType.DISTR_Q, AcEquationType.BUS_TARGET_Q, AcEquationType.DISTR_Q_ZERO);
+        updateRemoteVoltageControlEquations(voltageControl, equationSystem, AcEquationType.DISTR_Q, AcEquationType.BUS_TARGET_Q, AcEquationType.BUS_TOTAL_Q_ZERO);
     }
 
     private static <T extends LfElement> void checkNotDependentVoltageControl(VoltageControl<T> voltageControl) {
@@ -674,17 +674,17 @@ public class AcEquationSystemCreator {
     public static void createR1DistributionEquations(TransformerVoltageControl voltageControl,
                                                      EquationSystem<AcVariableType, AcEquationType> equationSystem) {
         // all the controller branches which are controlling voltage have the same r1
-        createSharedValueDistributionEquations(voltageControl, equationSystem, AcVariableType.BRANCH_RHO1, AcVariableType.BUS_DISTR_RHO,
-                AcEquationType.DISTR_RHO, AcEquationType.DISTR_RHO_ZERO);
+        createCommonValueDistributionEquations(voltageControl, equationSystem, AcVariableType.BRANCH_RHO1, AcVariableType.BUS_COMMON_RHO,
+                AcEquationType.DISTR_RHO, AcEquationType.BUS_COMMON_RHO_ZERO);
     }
 
     static void updateTransformerVoltageControlEquations(TransformerVoltageControl voltageControl, EquationSystem<AcVariableType, AcEquationType> equationSystem) {
-        updateRemoteVoltageControlEquations(voltageControl, equationSystem, AcEquationType.DISTR_RHO, AcEquationType.BRANCH_TARGET_RHO1, AcEquationType.DISTR_RHO_ZERO);
+        updateRemoteVoltageControlEquations(voltageControl, equationSystem, AcEquationType.DISTR_RHO, AcEquationType.BRANCH_TARGET_RHO1, AcEquationType.BUS_COMMON_RHO_ZERO);
     }
 
     public static void recreateR1DistributionEquations(LfNetwork network, TransformerVoltageControl voltageControl,
                                                        EquationSystem<AcVariableType, AcEquationType> equationSystem) {
-        removeDistributionEquations(network, voltageControl, equationSystem, AcEquationType.DISTR_RHO, AcEquationType.DISTR_RHO_ZERO);
+        removeDistributionEquations(network, voltageControl, equationSystem, AcEquationType.DISTR_RHO, AcEquationType.BUS_COMMON_RHO_ZERO);
         createR1DistributionEquations(voltageControl, equationSystem);
         updateTransformerVoltageControlEquations(voltageControl, equationSystem);
     }
@@ -710,17 +710,17 @@ public class AcEquationSystemCreator {
     public static void createShuntSusceptanceDistributionEquations(ShuntVoltageControl voltageControl,
                                                                    EquationSystem<AcVariableType, AcEquationType> equationSystem) {
         // all the controller shunts which are controlling voltage have the same b
-        createSharedValueDistributionEquations(voltageControl, equationSystem, AcVariableType.SHUNT_B, AcVariableType.BUS_DISTR_SHUNT_B,
-                AcEquationType.DISTR_SHUNT_B, AcEquationType.DISTR_SHUNT_B_ZERO);
+        createCommonValueDistributionEquations(voltageControl, equationSystem, AcVariableType.SHUNT_B, AcVariableType.BUS_COMMON_SHUNT_B,
+                AcEquationType.DISTR_SHUNT_B, AcEquationType.BUS_COMMON_SHUNT_B_ZERO);
     }
 
     static void updateShuntVoltageControlEquations(ShuntVoltageControl voltageControl, EquationSystem<AcVariableType, AcEquationType> equationSystem) {
-        updateRemoteVoltageControlEquations(voltageControl, equationSystem, AcEquationType.DISTR_SHUNT_B, AcEquationType.SHUNT_TARGET_B, AcEquationType.DISTR_SHUNT_B_ZERO);
+        updateRemoteVoltageControlEquations(voltageControl, equationSystem, AcEquationType.DISTR_SHUNT_B, AcEquationType.SHUNT_TARGET_B, AcEquationType.BUS_COMMON_SHUNT_B_ZERO);
     }
 
     public static void recreateShuntSusceptanceDistributionEquations(LfNetwork network, ShuntVoltageControl voltageControl,
                                                                      EquationSystem<AcVariableType, AcEquationType> equationSystem) {
-        removeDistributionEquations(network, voltageControl, equationSystem, AcEquationType.DISTR_SHUNT_B, AcEquationType.DISTR_SHUNT_B_ZERO);
+        removeDistributionEquations(network, voltageControl, equationSystem, AcEquationType.DISTR_SHUNT_B, AcEquationType.BUS_COMMON_SHUNT_B_ZERO);
         createShuntSusceptanceDistributionEquations(voltageControl, equationSystem);
         updateShuntVoltageControlEquations(voltageControl, equationSystem);
     }

@@ -129,10 +129,10 @@ public class AcTargetVector extends TargetVector<AcVariableType, AcEquationType>
                  DC_BUS_TARGET_I,
                  DC_BUS_GROUND,
                  ACDC_CONV_DC_DROOP,
-                 DISTR_Q_ZERO,
-                 BRANCH_DISTR_Q_ZERO,
-                 DISTR_RHO_ZERO,
-                 DISTR_SHUNT_B_ZERO:
+                 BUS_TOTAL_Q_ZERO,
+                 BRANCH_TOTAL_Q_ZERO,
+                 BUS_COMMON_RHO_ZERO,
+                 BUS_COMMON_SHUNT_B_ZERO:
                 targets[column] = 0;
                 break;
 
