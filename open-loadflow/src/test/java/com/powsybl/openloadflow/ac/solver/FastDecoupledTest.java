@@ -551,4 +551,14 @@ class FastDecoupledTest {
         OpenLoadFlowParameters.get(parametersFastDecoupled).setFastDecoupledVersion(version);
         compareLoadFlowResultsBetweenSolvers(network, parametersFastDecoupled, parametersNewtonRaphson);
     }
+
+    @ParameterizedTest
+    @EnumSource(FastDecoupledVersion.class)
+    void testPurelyResistiveBranch(FastDecoupledVersion version) {
+        // a line without reactance: the full series susceptance is kept, as 1 / x would be unbounded
+        Network network = IeeeCdfNetworkFactory.create14();
+        network.getLine("L7-9-1").setX(0);
+        OpenLoadFlowParameters.get(parametersFastDecoupled).setFastDecoupledVersion(version);
+        compareLoadFlowResultsBetweenSolvers(network, parametersFastDecoupled, parametersNewtonRaphson);
+    }
 }
