@@ -68,6 +68,9 @@ public class LineSearchStateVectorScaling implements StateVectorScaling {
             NewtonRaphsonStoppingCriteria.TestResult currentTestResult = testResult;
             double[] x = null;
             int iteration = 1;
+            // best trial step, kept if no trial step decreases the norm
+            double bestStepSize = 1;
+            NewtonRaphsonStoppingCriteria.TestResult bestTestResult = testResult;
             while (currentTestResult.getNorm() >= lastTestResult.getNorm() && iteration <= maxIteration) {
                 if (x == null) {
                     x = stateVector.get();
@@ -89,7 +92,21 @@ public class LineSearchStateVectorScaling implements StateVectorScaling {
                 // and recompute new norm
                 currentTestResult = stoppingCriteria.test(equationVector.getArray(), equationSystem);
 
+                if (currentTestResult.getNorm() < bestTestResult.getNorm()) {
+                    bestTestResult = currentTestResult;
+                    bestStepSize = stepSize;
+                }
+
                 iteration++;
+            }
+            if (currentTestResult.getNorm() >= lastTestResult.getNorm() && bestStepSize != stepSize) {
+                // no trial step decreases the norm: keep the one that increases it the least
+                double[] newX = x.clone();
+                Vectors.plus(newX, lastDx, 1 - bestStepSize);
+                stateVector.set(newX);
+                equationVector.minus(targetVector);
+                currentTestResult = bestTestResult;
+                stepSize = bestStepSize;
             }
             lastTestResult = currentTestResult;
             LOGGER.debug("Step size: {}", stepSize);
