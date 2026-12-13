@@ -19,6 +19,7 @@ import com.powsybl.loadflow.LoadFlowResult;
 import com.powsybl.loadflow.LoadFlowRunParameters;
 import com.powsybl.math.matrix.DenseMatrixFactory;
 import com.powsybl.math.matrix.SparseMatrixFactory;
+import com.powsybl.na.equations.ac.fastdecoupled.FastDecoupledVersion;
 import com.powsybl.na.network.*;
 import com.powsybl.na.test.CommonTestConfig;
 import com.powsybl.na.test.ServiceParameterResolver;
@@ -30,15 +31,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import static com.powsybl.na.test.LoadFlowAssert.assertReportEquals;
+import static com.powsybl.na.test.LoadFlowAssert.assertReportEqualsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
@@ -396,7 +397,9 @@ class FastDecoupledTest {
                 .withResourceBundles(PowsyblOpenLoadFlowReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
                 .withMessageTemplate("test")
                 .build();
-        parametersFastDecoupled.getExtension(OpenLoadFlowParameters.class).setReportedFeatures(Set.of(OpenLoadFlowParameters.ReportedFeatures.NEWTON_RAPHSON_LOAD_FLOW));
+        parametersFastDecoupled.getExtension(OpenLoadFlowParameters.class)
+                .setFastDecoupledVersion(FastDecoupledVersion.BB)
+                .setReportedFeatures(Set.of(OpenLoadFlowParameters.ReportedFeatures.NEWTON_RAPHSON_LOAD_FLOW));
         loadFlowRunner.run(network, new LoadFlowRunParameters().setParameters(parametersFastDecoupled).setReportNode(reporter));
 
         // Test the report
@@ -483,7 +486,7 @@ class FastDecoupledTest {
                          AC load flow completed successfully (solverStatus=CONVERGED, outerloopStatus=STABLE)
                 """;
 
-        assertReportEquals(new ByteArrayInputStream(expected.getBytes()), reporter);
+        assertReportEqualsString(expected, reporter);
     }
 
     private void compareLoadFlowResultsBetweenSolvers(Network network, LoadFlowParameters parametersFastDecoupled, LoadFlowParameters parametersNewtonRaphson) {
@@ -520,5 +523,32 @@ class FastDecoupledTest {
             assertEquals(expected.get(i), actual.get(i), errorTolerance, "Error for bus " + i);
         }
     }
-}
 
+    @ParameterizedTest
+    @EnumSource(FastDecoupledVersion.class)
+    void testHighResistanceOverReactanceBranch(FastDecoupledVersion version) {
+        // a line whose resistance is 20 times its reactance, as found in sub-transmission networks
+        Network network = IeeeCdfNetworkFactory.create14();
+        Line line = network.getLine("L6-12-1");
+        line.setR(20 * line.getX());
+        OpenLoadFlowParameters.get(parametersFastDecoupled).setFastDecoupledVersion(version);
+        if (version == FastDecoupledVersion.BB) {
+            // the full susceptance in both matrices gives a step pointing the wrong way on this branch
+            LoadFlowResult result = loadFlowRunner.run(network, parametersFastDecoupled);
+            assertEquals(LoadFlowResult.ComponentResult.Status.MAX_ITERATION_REACHED, result.getComponentResults().getFirst().getStatus());
+        } else {
+            compareLoadFlowResultsBetweenSolvers(network, parametersFastDecoupled, parametersNewtonRaphson);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(FastDecoupledVersion.class)
+    void testNegativeReactanceBranch(FastDecoupledVersion version) {
+        // a line with a negative reactance, as a series capacitor or a leg of a three-winding transformer star model
+        Network network = IeeeCdfNetworkFactory.create14();
+        Line line = network.getLine("L4-5-1");
+        line.setX(-0.5 * line.getX());
+        OpenLoadFlowParameters.get(parametersFastDecoupled).setFastDecoupledVersion(version);
+        compareLoadFlowResultsBetweenSolvers(network, parametersFastDecoupled, parametersNewtonRaphson);
+    }
+}

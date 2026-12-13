@@ -20,6 +20,7 @@ import com.powsybl.iidm.network.Network;
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.na.equations.ac.AcEquationSystemCreationParameters;
+import com.powsybl.na.equations.ac.fastdecoupled.FastDecoupledVersion;
 import com.powsybl.na.equations.dc.DcApproximationType;
 import com.powsybl.na.equations.dc.DcEquationSystemCreationParameters;
 import com.powsybl.na.graph.GraphConnectivityFactory;
@@ -159,6 +160,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
     public static final boolean FORCE_TARGET_Q_IN_REACTIVE_LIMITS_DEFAULT_VALUE = LfNetworkParameters.FORCE_TARGET_Q_IN_REACTIVE_LIMITS_DEFAULT_VALUE;
 
     public static final boolean AC_DC_NETWORK_DEFAULT_VALUE = false;
+
+    public static final FastDecoupledVersion FAST_DECOUPLED_VERSION_DEFAULT_VALUE = FastDecoupledVersion.XB;
 
     public static final String SLACK_BUS_SELECTION_MODE_PARAM_NAME = "slackBusSelectionMode";
 
@@ -327,6 +330,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
     public static final String NETWORK_VARIANT_POOL_SIZE_PARAM_NAME = "networkVariantPoolSize";
 
     public static final String NETWORK_CACHE_SCOPE_PARAM_NAME = "networkCacheScope";
+
+    public static final String FAST_DECOUPLED_VERSION_PARAM_NAME = "fastDecoupledVersion";
 
     public static <E extends Enum<E>> List<Object> getEnumPossibleValues(Class<E> enumClass) {
         return EnumSet.allOf(enumClass).stream().map(Enum::name).collect(Collectors.toList());
@@ -653,7 +658,10 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
                 NETWORK_VARIANT_POOL_SIZE_DEFAULT_VALUE, ParameterScope.TECHNICAL, FAST_RESTART_CATEGORY_KEY),
         new Parameter(NETWORK_CACHE_SCOPE_PARAM_NAME, ParameterType.STRING,
                 "Network cache scope, to get several independent cache entries for a same network and variant (null means a single entry per network and variant)",
-                NETWORK_CACHE_SCOPE_DEFAULT_VALUE, null, ParameterScope.TECHNICAL, FAST_RESTART_CATEGORY_KEY)
+                NETWORK_CACHE_SCOPE_DEFAULT_VALUE, null, ParameterScope.TECHNICAL, FAST_RESTART_CATEGORY_KEY),
+        new Parameter(FAST_DECOUPLED_VERSION_PARAM_NAME, ParameterType.STRING,
+                "Fast decoupled version: series impedance model of the angle (first letter) and voltage (second letter) matrices, B for full susceptance, X for 1 / x",
+                FAST_DECOUPLED_VERSION_DEFAULT_VALUE.name(), getEnumPossibleValues(FastDecoupledVersion.class), ParameterScope.FUNCTIONAL, SOLVER_CATEGORY_KEY)
     );
 
     public enum VoltageInitModeOverride {
@@ -857,6 +865,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
     private int networkVariantPoolSize = NETWORK_VARIANT_POOL_SIZE_DEFAULT_VALUE;
 
     private String networkCacheScope = NETWORK_CACHE_SCOPE_DEFAULT_VALUE;
+
+    private FastDecoupledVersion fastDecoupledVersion = FAST_DECOUPLED_VERSION_DEFAULT_VALUE;
 
     public static double checkParameterValue(double parameterValue, boolean condition, String parameterName) {
         if (!condition) {
@@ -1712,6 +1722,15 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
         return this;
     }
 
+    public FastDecoupledVersion getFastDecoupledVersion() {
+        return fastDecoupledVersion;
+    }
+
+    public OpenLoadFlowParameters setFastDecoupledVersion(FastDecoupledVersion fastDecoupledVersion) {
+        this.fastDecoupledVersion = Objects.requireNonNull(fastDecoupledVersion);
+        return this;
+    }
+
     public static OpenLoadFlowParameters load() {
         return load(PlatformConfig.defaultConfig());
     }
@@ -1856,6 +1875,7 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
         config.getOptionalBooleanProperty(ALLOW_NON_LINEAR_SHUNT_ZERO_SECTION_PARAM_NAME).ifPresent(this::setAllowNonLinearShuntZeroSection);
         config.getOptionalIntProperty(NETWORK_VARIANT_POOL_SIZE_PARAM_NAME).ifPresent(this::setNetworkVariantPoolSize);
         config.getOptionalStringProperty(NETWORK_CACHE_SCOPE_PARAM_NAME).ifPresent(this::setNetworkCacheScope);
+        config.getOptionalEnumProperty(FAST_DECOUPLED_VERSION_PARAM_NAME, FastDecoupledVersion.class).ifPresent(this::setFastDecoupledVersion);
     }
 
     public OpenLoadFlowParameters update(Map<String, String> properties) {
@@ -2038,6 +2058,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
         if (properties.containsKey(NETWORK_CACHE_SCOPE_PARAM_NAME)) {
             setNetworkCacheScope(properties.get(NETWORK_CACHE_SCOPE_PARAM_NAME));
         }
+        Optional.ofNullable(properties.get(FAST_DECOUPLED_VERSION_PARAM_NAME))
+                .ifPresent(prop -> this.setFastDecoupledVersion(FastDecoupledVersion.valueOf(prop)));
         return this;
     }
 
@@ -2127,6 +2149,7 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
         map.put(ALLOW_NON_LINEAR_SHUNT_ZERO_SECTION_PARAM_NAME, allowNonLinearShuntZeroSection);
         map.put(NETWORK_VARIANT_POOL_SIZE_PARAM_NAME, networkVariantPoolSize);
         map.put(NETWORK_CACHE_SCOPE_PARAM_NAME, networkCacheScope);
+        map.put(FAST_DECOUPLED_VERSION_PARAM_NAME, fastDecoupledVersion);
         return map;
     }
 
@@ -2567,7 +2590,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
                 extension1.isAcDcNetwork() == extension2.isAcDcNetwork() &&
                 extension1.isAllowNonLinearShuntZeroSection() == extension2.isAllowNonLinearShuntZeroSection() &&
                 extension1.getNetworkVariantPoolSize() == extension2.getNetworkVariantPoolSize() &&
-                Objects.equals(extension1.getNetworkCacheScope(), extension2.getNetworkCacheScope());
+                Objects.equals(extension1.getNetworkCacheScope(), extension2.getNetworkCacheScope()) &&
+                extension1.getFastDecoupledVersion() == extension2.getFastDecoupledVersion();
     }
 
     public static OpenLoadFlowParameters clone(OpenLoadFlowParameters extension) {
@@ -2655,7 +2679,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
                 .setAcDcNetwork(extension.isAcDcNetwork())
                 .setAllowNonLinearShuntZeroSection(extension.isAllowNonLinearShuntZeroSection())
                 .setNetworkVariantPoolSize(extension.getNetworkVariantPoolSize())
-                .setNetworkCacheScope(extension.getNetworkCacheScope());
+                .setNetworkCacheScope(extension.getNetworkCacheScope())
+                .setFastDecoupledVersion(extension.getFastDecoupledVersion());
     }
 
     public static LoadFlowParameters clone(LoadFlowParameters parameters) {

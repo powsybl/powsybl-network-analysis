@@ -10,12 +10,23 @@ import com.powsybl.na.equations.Variable;
 import com.powsybl.na.equations.ac.AbstractClosedBranchAcFlowEquationTerm;
 import com.powsybl.na.equations.ac.AcVariableType;
 import com.powsybl.na.equations.ac.vector.AbstractClosedBranchEquationTermArrayEvaluator;
+import net.jafama.FastMath;
 
 /**
  * @author Sylvestre Prabakaran {@literal <sylvestre.prabakaran at rte-france.com>}
  */
 public abstract class AbstractClosedBranchAcFlowFastDecoupledEquationTerm<T extends AbstractClosedBranchAcFlowEquationTerm, E extends AbstractClosedBranchEquationTermArrayEvaluator>
     implements FastDecoupledEquationTerm {
+
+    /**
+     * Below this x / |z| ratio, that is above an R/X ratio of about 1e6, the fast decoupled versions using 1 / x (XB and BX) keep the
+     * full series susceptance of the branch instead, as 1 / x would be unbounded for an almost purely resistive branch.
+     * <p>
+     * It is only a guard against a zero reactance: branches with a high R/X ratio but a much lower one than this get 1 / x, which
+     * can be very large compared with the other branches. This is the intended behaviour of XB and BX, but on a strong, almost
+     * purely resistive branch it can prevent convergence where BB converges.</p>
+     */
+    public static final double MIN_REACTANCE_RATIO = 1e-6;
 
     protected final double y;
     protected final double ksi;
@@ -34,10 +45,30 @@ public abstract class AbstractClosedBranchAcFlowFastDecoupledEquationTerm<T exte
     protected final Variable<AcVariableType> a1Var;
     protected final Variable<AcVariableType> r1Var;
 
-    protected AbstractClosedBranchAcFlowFastDecoupledEquationTerm(T closedBranchAcFlowEquationTerm) {
+    /**
+     * Whether the series resistance is neglected in the derivatives, the series admittance becoming 1 / x. It is not for an almost
+     * purely resistive branch (x / |z| below {@link #MIN_REACTANCE_RATIO}), whose 1 / x would be unbounded.
+     */
+    private static boolean isResistanceNeglected(double ksi, boolean seriesReactanceOnly) {
+        return seriesReactanceOnly && Math.abs(FastMath.cos(ksi)) >= MIN_REACTANCE_RATIO; // cos(ksi) = x / |z|
+    }
+
+    private static double fastDecoupledY(double y, double ksi, boolean seriesReactanceOnly) {
+        return isResistanceNeglected(ksi, seriesReactanceOnly) ? y / Math.abs(FastMath.cos(ksi)) : y; // 1 / |x|, as y = 1 / |z|
+    }
+
+    private static double fastDecoupledKsi(double ksi, boolean seriesReactanceOnly) {
+        if (isResistanceNeglected(ksi, seriesReactanceOnly)) {
+            // a negative reactance (series capacitor, leg of a three-winding transformer star model) keeps its sign
+            return FastMath.cos(ksi) > 0 ? 0 : Math.PI;
+        }
+        return ksi;
+    }
+
+    protected AbstractClosedBranchAcFlowFastDecoupledEquationTerm(T closedBranchAcFlowEquationTerm, boolean seriesReactanceOnly) {
         // If single term, getting term data through ClosedBranchAcFlowEquationTerm
-        y = closedBranchAcFlowEquationTerm.y();
-        ksi = closedBranchAcFlowEquationTerm.ksi();
+        y = fastDecoupledY(closedBranchAcFlowEquationTerm.y(), closedBranchAcFlowEquationTerm.ksi(), seriesReactanceOnly);
+        ksi = fastDecoupledKsi(closedBranchAcFlowEquationTerm.ksi(), seriesReactanceOnly);
         b1 = closedBranchAcFlowEquationTerm.b1();
         b2 = closedBranchAcFlowEquationTerm.b2();
         r1 = closedBranchAcFlowEquationTerm.r1();
@@ -50,10 +81,10 @@ public abstract class AbstractClosedBranchAcFlowFastDecoupledEquationTerm<T exte
         r1Var = closedBranchAcFlowEquationTerm.getR1Var();
     }
 
-    protected AbstractClosedBranchAcFlowFastDecoupledEquationTerm(E closedBranchEvaluator, int branchNum) {
+    protected AbstractClosedBranchAcFlowFastDecoupledEquationTerm(E closedBranchEvaluator, int branchNum, boolean seriesReactanceOnly) {
         // If term array, getting term data through its evaluator
-        y = closedBranchEvaluator.y(branchNum);
-        ksi = closedBranchEvaluator.ksi(branchNum);
+        y = fastDecoupledY(closedBranchEvaluator.y(branchNum), closedBranchEvaluator.ksi(branchNum), seriesReactanceOnly);
+        ksi = fastDecoupledKsi(closedBranchEvaluator.ksi(branchNum), seriesReactanceOnly);
         b1 = closedBranchEvaluator.b1(branchNum);
         b2 = closedBranchEvaluator.b2(branchNum);
         r1 = closedBranchEvaluator.r1(branchNum);
