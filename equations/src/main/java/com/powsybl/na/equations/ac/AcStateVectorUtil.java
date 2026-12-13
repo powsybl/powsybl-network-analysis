@@ -9,18 +9,9 @@ package com.powsybl.na.equations.ac;
 
 import com.powsybl.na.equations.EquationSystem;
 import com.powsybl.na.equations.Variable;
-import com.powsybl.na.network.LfNetwork;
+import com.powsybl.na.network.*;
 import com.powsybl.na.network.util.PreviousValueVoltageInitializer;
 import com.powsybl.na.network.util.VoltageInitializer;
-import com.powsybl.openloadflow.equations.EquationSystem;
-import com.powsybl.openloadflow.equations.Variable;
-import com.powsybl.openloadflow.network.LfBus;
-import com.powsybl.openloadflow.network.LfElement;
-import com.powsybl.openloadflow.network.LfNetwork;
-import com.powsybl.openloadflow.network.LfShunt;
-import com.powsybl.openloadflow.network.VoltageControl;
-import com.powsybl.openloadflow.network.util.PreviousValueVoltageInitializer;
-import com.powsybl.openloadflow.network.util.VoltageInitializer;
 
 import java.util.List;
 import java.util.function.Predicate;

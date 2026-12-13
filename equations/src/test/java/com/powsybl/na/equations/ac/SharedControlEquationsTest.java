@@ -5,26 +5,19 @@
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  * SPDX-License-Identifier: MPL-2.0
  */
-package com.powsybl.openloadflow.ac.equations;
+package com.powsybl.na.equations.ac;
 
 import com.powsybl.iidm.network.Generator;
 import com.powsybl.iidm.network.Line;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.TwoSides;
 import com.powsybl.iidm.network.regulation.RegulationMode;
-import com.powsybl.openloadflow.equations.Equation;
-import com.powsybl.openloadflow.equations.EquationSystem;
-import com.powsybl.openloadflow.network.FirstSlackBusSelector;
-import com.powsybl.openloadflow.network.GeneratorReactivePowerControl;
-import com.powsybl.openloadflow.network.LfBranch;
-import com.powsybl.openloadflow.network.LfBus;
-import com.powsybl.openloadflow.network.LfElement;
-import com.powsybl.openloadflow.network.LfNetwork;
-import com.powsybl.openloadflow.network.LfNetworkParameters;
-import com.powsybl.openloadflow.network.VoltageControl;
-import com.powsybl.openloadflow.network.impl.LfNetworkLoaderImpl;
-import com.powsybl.openloadflow.test.networks.FourBusNetworkFactory;
-import com.powsybl.openloadflow.test.networks.VoltageControlNetworkFactory;
+import com.powsybl.na.equations.Equation;
+import com.powsybl.na.equations.EquationSystem;
+import com.powsybl.na.network.*;
+import com.powsybl.na.network.impl.LfNetworkLoaderImpl;
+import com.powsybl.na.test.networks.FourBusNetworkFactory;
+import com.powsybl.na.test.networks.VoltageControlNetworkFactory;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

@@ -249,6 +249,10 @@ class FastDecoupledTest {
         parametersNewtonRaphson.getExtension(OpenLoadFlowParameters.class).setSlackBusSelectionMode(SlackBusSelectionMode.FIRST);
         parametersFastDecoupled.setTransformerVoltageControlOn(true);
         parametersNewtonRaphson.setTransformerVoltageControlOn(true);
+        // Fast-Decoupled converges linearly: with default stopping criteria, the distance to the solution when it stops
+        // is close to the angle tolerance of the comparison, so a tighter convergence is needed to compare solvers
+        parametersFastDecoupled.getExtension(OpenLoadFlowParameters.class).setNewtonRaphsonConvEpsPerEq(1e-5);
+        parametersNewtonRaphson.getExtension(OpenLoadFlowParameters.class).setNewtonRaphsonConvEpsPerEq(1e-5);
 
         // With generator mode
         parametersFastDecoupled.getExtension(OpenLoadFlowParameters.class).setTransformerVoltageControlMode(OpenLoadFlowParameters.TransformerVoltageControlMode.WITH_GENERATOR_VOLTAGE_CONTROL);
