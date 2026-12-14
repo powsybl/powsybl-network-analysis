@@ -16,5 +16,5 @@ public interface StateVectorListener {
 
     default void onStateVariableUpdate(int variableNum) {
         onStateUpdate();
-    };
+    }
 }
