@@ -13,4 +13,8 @@ package com.powsybl.na.equations;
 public interface StateVectorListener {
 
     void onStateUpdate();
+
+    default void onStateVariableUpdate(int variableNum) {
+        onStateUpdate();
+    };
 }

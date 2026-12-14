@@ -116,22 +116,18 @@ public final class AcStateVectorUtil {
         // As a total reactive power only depends on voltages and not on the other total reactive powers, all of them
         // are calculated from the state that has just been set and state vector listeners are notified only once:
         // each notification triggers a full update of the network vector.
-        boolean totalQUpdated = false;
         for (Variable<AcVariableType> v : equationSystem.getIndex().getSortedVariablesToFind()) {
             if (v.getType() == AcVariableType.BUS_TOTAL_Q) {
-                x[v.getRow()] = network.getBus(v.getElementNum()).getGeneratorVoltageControl()
+                double value = network.getBus(v.getElementNum()).getGeneratorVoltageControl()
                         .map(voltageControl -> calculateTotalQ(voltageControl.getMergedControllerElements(), LfBus::isGeneratorVoltageControlEnabled))
                         .orElse(0.0);
-                totalQUpdated = true;
+                equationSystem.getStateVector().set(v.getRow(), value);
             } else if (v.getType() == AcVariableType.BRANCH_TOTAL_Q) {
-                x[v.getRow()] = network.getBranch(v.getElementNum()).getGeneratorReactivePowerControl()
+                double value = network.getBranch(v.getElementNum()).getGeneratorReactivePowerControl()
                         .map(reactivePowerControl -> calculateTotalQ(reactivePowerControl.getControllerBuses(), LfBus::isGeneratorReactivePowerControlEnabled))
                         .orElse(0.0);
-                totalQUpdated = true;
+                equationSystem.getStateVector().set(v.getRow(), value);
             }
-        }
-        if (totalQUpdated) {
-            equationSystem.getStateVector().set(x);
         }
     }
 
