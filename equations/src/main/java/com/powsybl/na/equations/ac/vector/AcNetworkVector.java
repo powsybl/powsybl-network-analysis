@@ -41,7 +41,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
     private boolean variablesInvalid = true;
 
     // These variable types have no influence on the AcNetworkVector, their state update can be ignored
-    private final Set<AcVariableType> IGNORED_VARIABLE_TYPES = Set.of(AcVariableType.BUS_TOTAL_Q,
+    private final Set<AcVariableType> ignoredVariableTypes = Set.of(AcVariableType.BUS_TOTAL_Q,
             AcVariableType.BRANCH_TOTAL_Q);
 
     public AcNetworkVector(LfNetwork network, EquationSystem<AcVariableType, AcEquationType> equationSystem,
@@ -334,7 +334,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
 
     @Override
     public void onStateVariableUpdate(int variableNum) {
-        if (!IGNORED_VARIABLE_TYPES.contains(equationSystem.getIndex().getSortedVariablesToFind().get(variableNum).getType())) {
+        if (!ignoredVariableTypes.contains(equationSystem.getIndex().getSortedVariablesToFind().get(variableNum).getType())) {
             onStateUpdate();
         }
     }
