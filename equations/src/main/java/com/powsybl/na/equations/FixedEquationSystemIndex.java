@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * An equation system index where rows and columns do not depend on the activation status of the equations and of the
@@ -84,10 +85,22 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
     // equations which are not paired with any variable: they cannot be solved
     private final List<Equation<V, E>> unpairedEquations = new ArrayList<>();
 
+    // indexed by column, the equations (active or not) which can only be assigned to this column
+    private Equation<V, E>[][] singleColumnEquationsByColumn;
+
+    // indexed by row, true if the variable is used by at least one active equation
+    private boolean[] variableActiveByRow = new boolean[0];
+
+    // list of single equations to solve is valid
+    private boolean singleEquationsToSolveValid = false;
+
     // indexed by column, the active equation or null if the column is empty
     private Equation<V, E>[] activeEquationByColumn;
 
     private int[] emptyColumns = new int[0];
+
+    // buffer reused at each update of the active equations
+    private int[] emptyColumnsBuffer = new int[0];
 
     // not null if active equations and variables cannot be solved with current pairing
     private String inconsistency;
@@ -112,6 +125,7 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
     @Override
     public void onEquationChange(SingleEquation<V, E> equation, EquationEventType eventType) {
         super.onEquationChange(equation, eventType);
+        singleEquationsToSolveValid = false;
         if (eventType == EquationEventType.EQUATION_CREATED || eventType == EquationEventType.EQUATION_REMOVED) {
             invalidateStructure(eventType, equation.getType());
         }
@@ -138,9 +152,26 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
         // column is kept
     }
 
+    /**
+     * Activation status of the variables is tracked by row, so that it can be checked without any lookup. A variable
+     * which is not yet part of current structure is skipped: structure is going to be rebuilt.
+     */
+    private void setVariableActive(Variable<V> variable, boolean active) {
+        int row = variable.getRow();
+        if (structureValid && row >= 0 && row < variablesByRow.size() && variablesByRow.get(row) == variable) {
+            variableActiveByRow[row] = active;
+        }
+    }
+
+    @Override
+    protected void activateVariableRow(Variable<V> variable) {
+        setVariableActive(variable, true);
+    }
+
     @Override
     protected void deactivateVariableRow(Variable<V> variable) {
         // row is kept
+        setVariableActive(variable, false);
     }
 
     @Override
@@ -171,6 +202,10 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
         }
         variablesByRow = newVariablesByRow;
         rowCount = newVariablesByRow.size();
+        variableActiveByRow = new boolean[rowCount];
+        for (int row = 0; row < rowCount; row++) {
+            variableActiveByRow[row] = sortedMapVariablesToFindRefCount.containsKey(newVariablesByRow.get(row));
+        }
     }
 
     private void addCandidateEquation(Equation<V, E> equation) {
@@ -208,11 +243,32 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
                 addCandidateEquation(equationArray.getElement(elementNum));
             }
         }
+        updateSingleColumnEquations();
     }
 
-    private void setInconsistency(String message) {
+    /**
+     * Equations which can only be assigned to one column are stored apart, in arrays, as they are scanned each time
+     * the activation status of an equation changes.
+     */
+    @SuppressWarnings("unchecked")
+    private void updateSingleColumnEquations() {
+        singleColumnEquationsByColumn = new Equation[columnCount][];
+        List<Equation<V, E>> singleColumnEquations = new ArrayList<>(4);
+        for (int column = 0; column < columnCount; column++) {
+            singleColumnEquations.clear();
+            for (Equation<V, E> equation : candidateEquationsByColumn.get(column)) {
+                if (!multiColumnEquationSet.contains(equation)) {
+                    singleColumnEquations.add(equation);
+                }
+            }
+            singleColumnEquationsByColumn[column] = singleColumnEquations.toArray(new Equation[0]);
+        }
+    }
+
+    private void setInconsistency(Supplier<String> message) {
+        // only the first one is kept: message is not built for the other ones
         if (inconsistency == null) {
-            inconsistency = message;
+            inconsistency = message.get();
         }
     }
 
@@ -226,11 +282,13 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
         }
         // first the equations which have only one candidate column
         for (int column = 0; column < columnCount; column++) {
-            for (Equation<V, E> equation : candidateEquationsByColumn.get(column)) {
-                if (equation.isActive() && !multiColumnEquationSet.contains(equation)) {
-                    if (activeEquationByColumn[column] != null) {
-                        setInconsistency("Equations " + activeEquationByColumn[column] + " and " + equation
-                                + " are both active and paired with variable " + variablesByRow.get(column));
+            for (Equation<V, E> equation : singleColumnEquationsByColumn[column]) {
+                if (equation.isActive()) {
+                    Equation<V, E> otherEquation = activeEquationByColumn[column];
+                    if (otherEquation != null) {
+                        Variable<V> variable = variablesByRow.get(column);
+                        setInconsistency(() -> "Equations " + otherEquation + " and " + equation
+                                + " are both active and paired with variable " + variable);
                     } else {
                         activeEquationByColumn[column] = equation;
                     }
@@ -252,34 +310,38 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
                     }
                 }
                 if (!assigned) {
-                    setInconsistency("Equation " + equation + " is active but all the variables it is paired with are already paired with another active equation");
+                    setInconsistency(() -> "Equation " + equation + " is active but all the variables it is paired with are already paired with another active equation");
                 }
             }
         }
 
         for (Equation<V, E> equation : unpairedEquations) {
             if (equation.isActive()) {
-                setInconsistency("Equation " + equation + " is active but is not paired with any variable");
+                setInconsistency(() -> "Equation " + equation + " is active but is not paired with any variable");
             }
         }
 
         // an empty column has to be the one of a deactivated variable, and conversely
         int emptyColumnCount = 0;
-        int[] newEmptyColumns = new int[columnCount];
+        if (emptyColumnsBuffer.length != columnCount) {
+            emptyColumnsBuffer = new int[columnCount];
+        }
         for (int column = 0; column < columnCount; column++) {
-            Variable<V> variable = variablesByRow.get(column);
-            boolean variableActive = sortedMapVariablesToFindRefCount.containsKey(variable);
-            if (activeEquationByColumn[column] == null) {
-                newEmptyColumns[emptyColumnCount++] = column;
+            boolean variableActive = variableActiveByRow[column];
+            Equation<V, E> activeEquation = activeEquationByColumn[column];
+            if (activeEquation == null) {
+                emptyColumnsBuffer[emptyColumnCount++] = column;
                 if (variableActive) {
-                    setInconsistency("Variable " + variable + " is not paired with any active equation");
+                    Variable<V> variable = variablesByRow.get(column);
+                    setInconsistency(() -> "Variable " + variable + " is not paired with any active equation");
                 }
             } else if (!variableActive) {
-                setInconsistency("Equation " + activeEquationByColumn[column] + " is active but is paired with variable "
+                Variable<V> variable = variablesByRow.get(column);
+                setInconsistency(() -> "Equation " + activeEquation + " is active but is paired with variable "
                         + variable + " which is not used by any active equation");
             }
         }
-        emptyColumns = Arrays.copyOf(newEmptyColumns, emptyColumnCount);
+        emptyColumns = Arrays.copyOf(emptyColumnsBuffer, emptyColumnCount);
     }
 
     @Override
@@ -290,17 +352,26 @@ public class FixedEquationSystemIndex<V extends Enum<V> & Quantity, E extends En
             structureValid = true;
             equationsIndexValid = false;
             variablesIndexValid = false;
+            singleEquationsToSolveValid = false;
             LOGGER.debug("Fixed index structure updated ({} rows and columns, {} equations paired with several variables)",
                     rowCount, multiColumnEquations.size());
         }
         if (!variablesIndexValid) {
             // only active variables, as with a classical index
-            sortedVariablesToFind = variablesByRow.stream()
-                    .filter(sortedMapVariablesToFindRefCount::containsKey)
-                    .toList();
+            List<Variable<V>> newSortedVariablesToFind = new ArrayList<>(sortedMapVariablesToFindRefCount.size());
+            for (int row = 0; row < rowCount; row++) {
+                if (variableActiveByRow[row]) {
+                    newSortedVariablesToFind.add(variablesByRow.get(row));
+                }
+            }
+            sortedVariablesToFind = Collections.unmodifiableList(newSortedVariablesToFind);
         }
         if (!equationsIndexValid || !variablesIndexValid) {
-            sortedSingleEquationsToSolve = sortedSetSingleEquationsToSolve.stream().toList();
+            if (!singleEquationsToSolveValid) {
+                // not needed when only equations of the arrays have been switched
+                sortedSingleEquationsToSolve = List.copyOf(sortedSetSingleEquationsToSolve);
+                singleEquationsToSolveValid = true;
+            }
             sortedEquationArraysToSolve = List.copyOf(equationSystem.getEquationArrays());
             updateActiveEquations();
             equationsIndexValid = true;

@@ -186,12 +186,20 @@ public class EquationSystemIndex<V extends Enum<V> & Quantity, E extends Enum<E>
         addVariables(term.getVariables());
     }
 
+    /**
+     * Called when a variable starts to be used by an active equation.
+     */
+    protected void activateVariableRow(Variable<V> variable) {
+        // row is given when index is updated
+    }
+
     private void addVariables(List<Variable<V>> variables) {
         for (Variable<V> variable : variables) {
             MutableInt variableRefCount = sortedMapVariablesToFindRefCount.get(variable);
             if (variableRefCount == null) {
                 variableRefCount = new MutableInt(1);
                 sortedMapVariablesToFindRefCount.put(variable, variableRefCount);
+                activateVariableRow(variable);
                 variablesIndexValid = false;
                 notifyVariableChange(variable, EquationSystemIndexListener.ChangeType.ADDED);
             } else {
