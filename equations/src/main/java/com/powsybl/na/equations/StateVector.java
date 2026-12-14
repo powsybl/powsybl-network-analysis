@@ -43,7 +43,23 @@ public class StateVector {
 
     public void set(int variableNum, double value) {
         array[variableNum] = value;
-        notifyStateVariableUpdate(variableNum);
+        notifyStateVariablesUpdate(new int[] {variableNum});
+    }
+
+    /**
+     * Set the value of several variables and notify listeners only once.
+     */
+    public void set(int[] variableNums, double[] values) {
+        if (variableNums.length != values.length) {
+            throw new IllegalArgumentException("Variable numbers and values must have the same length");
+        }
+        if (variableNums.length == 0) {
+            return;
+        }
+        for (int i = 0; i < variableNums.length; i++) {
+            array[variableNums[i]] = values[i];
+        }
+        notifyStateVariablesUpdate(variableNums);
     }
 
     public void minus(double[] b) {
@@ -64,9 +80,9 @@ public class StateVector {
         }
     }
 
-    private void notifyStateVariableUpdate(int variableNum) {
+    private void notifyStateVariablesUpdate(int[] variableNums) {
         for (StateVectorListener listener : listeners) {
-            listener.onStateVariableUpdate(variableNum);
+            listener.onStateVariablesUpdate(variableNums);
         }
     }
 
