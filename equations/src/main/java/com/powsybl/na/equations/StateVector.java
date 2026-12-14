@@ -43,7 +43,7 @@ public class StateVector {
 
     public void set(int variableNum, double value) {
         array[variableNum] = value;
-        notifyStateUpdate();
+        notifyStateVariableUpdate(variableNum);
     }
 
     public void minus(double[] b) {
@@ -61,6 +61,12 @@ public class StateVector {
     private void notifyStateUpdate() {
         for (StateVectorListener listener : listeners) {
             listener.onStateUpdate();
+        }
+    }
+
+    private void notifyStateVariableUpdate(int variableNum) {
+        for (StateVectorListener listener : listeners) {
+            listener.onStateVariableUpdate(variableNum);
         }
     }
 

@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import static com.powsybl.na.network.PiModel.A2;
@@ -38,6 +39,10 @@ public class AcNetworkVector extends AbstractLfNetworkListener
     private final AcBusVector busVector;
     private final AcBranchVector branchVector;
     private boolean variablesInvalid = true;
+
+    // These variable types have no influence on the AcNetworkVector, their state update can be ignored
+    private final Set<AcVariableType> IGNORED_VARIABLE_TYPES = Set.of(AcVariableType.BUS_TOTAL_Q,
+            AcVariableType.BRANCH_TOTAL_Q);
 
     public AcNetworkVector(LfNetwork network, EquationSystem<AcVariableType, AcEquationType> equationSystem,
                            AcEquationSystemCreationParameters creationParameters) {
@@ -325,6 +330,13 @@ public class AcNetworkVector extends AbstractLfNetworkListener
     public void onStateUpdate() {
         updateVariables();
         updateNetworkState();
+    }
+
+    @Override
+    public void onStateVariableUpdate(int variableNum) {
+        if (!IGNORED_VARIABLE_TYPES.contains(equationSystem.getIndex().getSortedVariablesToFind().get(variableNum).getType())) {
+            onStateUpdate();
+        }
     }
 
     private void updateP1AndDerivatives(int branchNum, double v1, double r1, double v2, double sinTheta1, double cosTheta1) {
