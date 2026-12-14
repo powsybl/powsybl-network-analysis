@@ -335,7 +335,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
     @Override
     public void onStateVariableUpdate(int variableNum) {
         updateVariables();
-        if (!ignoredVariableTypes.contains(equationSystem.getIndex().getSortedVariablesToFind().get(variableNum).getType())) {
+        if (!ignoredVariableTypes.contains(equationSystem.getIndex().getVariablesWithRow().get(variableNum).getType())) {
             updateNetworkState();
         }
     }
