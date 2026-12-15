@@ -14,7 +14,11 @@ public interface StateVectorListener {
 
     void onStateUpdate();
 
-    default void onStateVariableUpdate(int variableNum) {
+    /**
+     * Called when only some variables of the state vector have been updated. By default, it is processed as a full
+     * state update.
+     */
+    default void onStateVariablesUpdate(int[] variableNums) {
         onStateUpdate();
     }
 }

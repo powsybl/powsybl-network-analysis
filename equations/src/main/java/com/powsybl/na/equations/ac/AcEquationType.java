@@ -46,7 +46,7 @@ public enum AcEquationType implements Quantity {
     DC_BUS_TARGET_V_REF("dc_bus_target_v_ref", ElementType.CONVERTER), // DC magnitude control
     BUS_TOTAL_Q_ZERO("q_total_zero", ElementType.BUS), // generator voltage control total reactive power set to zero, when none of the controller buses is controlling voltage
     BUS_COMMON_RHO_ZERO("\u03C1_common_zero", ElementType.BUS), // transformer voltage control common ratio set to zero, when none of the controller branches is controlling voltage
-    BRANCH_TOTAL_Q_ZERO("q_total_zero", ElementType.BRANCH), // generator reactive power control total reactive power set to zero, when none of the controller buses is controlling reactive power
+    BRANCH_TOTAL_Q_ZERO("branch_q_total_zero", ElementType.BRANCH), // generator reactive power control total reactive power set to zero, when no controller bus is controlling reactive power
     BUS_COMMON_SHUNT_B_ZERO("b_common_zero", ElementType.BUS); // shunt voltage control common susceptance set to zero, when none of the controller shunts is controlling voltage
 
     private final String symbol;

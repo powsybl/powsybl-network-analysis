@@ -18,6 +18,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -41,8 +43,10 @@ public class AcNetworkVector extends AbstractLfNetworkListener
     private boolean variablesInvalid = true;
 
     // These variable types have no influence on the AcNetworkVector, their state update can be ignored
-    private final Set<AcVariableType> ignoredVariableTypes = Set.of(AcVariableType.BUS_TOTAL_Q,
-            AcVariableType.BRANCH_TOTAL_Q);
+    private static final Set<AcVariableType> IGNORED_VARIABLE_TYPES = EnumSet.of(AcVariableType.BUS_TOTAL_Q,
+            AcVariableType.BRANCH_TOTAL_Q,
+            AcVariableType.BUS_COMMON_RHO,
+            AcVariableType.BUS_COMMON_SHUNT_B);
 
     public AcNetworkVector(LfNetwork network, EquationSystem<AcVariableType, AcEquationType> equationSystem,
                            AcEquationSystemCreationParameters creationParameters) {
@@ -333,10 +337,14 @@ public class AcNetworkVector extends AbstractLfNetworkListener
     }
 
     @Override
-    public void onStateVariableUpdate(int variableNum) {
+    public void onStateVariablesUpdate(int[] variableNums) {
         updateVariables();
-        if (!ignoredVariableTypes.contains(equationSystem.getIndex().getVariablesWithRow().get(variableNum).getType())) {
-            updateNetworkState();
+        List<Variable<AcVariableType>> variables = equationSystem.getIndex().getVariablesWithRow();
+        for (int variableNum : variableNums) {
+            if (!IGNORED_VARIABLE_TYPES.contains(variables.get(variableNum).getType())) {
+                updateNetworkState();
+                break;
+            }
         }
     }
 
