@@ -107,13 +107,20 @@ public abstract class AbstractAcSolver implements AcSolver {
         }
     }
 
-    protected AcSolverStatus reportAndReturnStatus(Logger logger, NewtonRaphsonStoppingCriteria.TestResult testResult, ReportNode iterationReportNode) {
+    protected AcSolverStatus reportAndReturnStatus(Logger logger, NewtonRaphsonStoppingCriteria.TestResult testResult, ReportNode reportNode,
+                                                   ReportNode iterationReportNode) {
         logger.debug("|f(x)|={}", testResult.getNorm());
         if (detailedReport) {
             LfReports.reportSolverNorm(iterationReportNode, testResult.getNorm());
         }
         if (detailedReport || logger.isTraceEnabled()) {
             reportAndLogLargestMismatchByAcEquationType(iterationReportNode, equationSystem, equationVector.getArray(), logger);
+        }
+        if (!Double.isFinite(testResult.getNorm())) {
+            // a diverged state (NaN or infinite mismatches) cannot recover: no need to iterate further
+            logger.error("{} diverged: mismatch norm is {}", getName(), testResult.getNorm());
+            LfReports.reportAcSolverError(reportNode, getName(), "diverged, mismatch norm is " + testResult.getNorm());
+            return AcSolverStatus.SOLVER_FAILED;
         }
         if (testResult.isStop()) {
             return AcSolverStatus.CONVERGED;
