@@ -7,26 +7,44 @@
  */
 package com.powsybl.openloadflow.ac.solver;
 
+import com.powsybl.commons.report.ReportNode;
+import com.powsybl.commons.test.PowsyblTestReportResourceBundle;
 import com.powsybl.iidm.network.Bus;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.Terminal;
+import com.powsybl.iidm.network.test.EurostagTutorialExample1Factory;
 import com.powsybl.loadflow.LoadFlow;
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.loadflow.LoadFlowResult;
+import com.powsybl.loadflow.LoadFlowRunParameters;
+import com.powsybl.na.equations.EquationSystem;
+import com.powsybl.na.equations.ac.AcEquationSystemCreator;
+import com.powsybl.na.equations.ac.AcEquationType;
+import com.powsybl.na.equations.ac.AcVariableType;
 import com.powsybl.na.network.*;
+import com.powsybl.na.network.impl.Networks;
 import com.powsybl.na.test.CommonTestConfig;
 import com.powsybl.na.test.ServiceParameterResolver;
 import com.powsybl.na.test.networks.BoundaryFactory;
+import com.powsybl.na.test.networks.EurostagFactory;
 import com.powsybl.na.test.networks.ShuntNetworkFactory;
 import com.powsybl.na.test.networks.VoltageControlNetworkFactory;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.OpenLoadFlowProvider;
 import com.powsybl.openloadflow.ac.AsymmetricalLoadFlowTest;
+import com.powsybl.openloadflow.lf.PowsyblOpenLoadFlowReportResourceBundle;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+
+import java.io.IOException;
+import java.util.stream.Stream;
 
 import static com.powsybl.na.test.LoadFlowAssert.assertAngleEquals;
+import static com.powsybl.na.test.LoadFlowAssert.assertTxtReportEquals;
 import static com.powsybl.na.test.LoadFlowAssert.assertVoltageEquals;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -59,8 +77,8 @@ class NewtonRaphsonStoppingCriteriaTest {
                 .setNewtonRaphsonStoppingCriteriaType(NewtonRaphsonStoppingCriteriaType.UNIFORM_CRITERIA);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertEquals(2, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().getFirst().getStatus());
+        assertEquals(2, result.getComponentResults().getFirst().getIterationCount());
     }
 
     @Test
@@ -70,8 +88,8 @@ class NewtonRaphsonStoppingCriteriaTest {
                 .setNewtonRaphsonStoppingCriteriaType(NewtonRaphsonStoppingCriteriaType.UNIFORM_CRITERIA);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertEquals(2, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().getFirst().getStatus());
+        assertEquals(2, result.getComponentResults().getFirst().getIterationCount());
     }
 
     @Test
@@ -80,8 +98,8 @@ class NewtonRaphsonStoppingCriteriaTest {
                 .setNewtonRaphsonStoppingCriteriaType(NewtonRaphsonStoppingCriteriaType.PER_EQUATION_TYPE_CRITERIA);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertEquals(2, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().getFirst().getStatus());
+        assertEquals(2, result.getComponentResults().getFirst().getIterationCount());
     }
 
     @Test
@@ -91,8 +109,8 @@ class NewtonRaphsonStoppingCriteriaTest {
                 .setNewtonRaphsonStoppingCriteriaType(NewtonRaphsonStoppingCriteriaType.PER_EQUATION_TYPE_CRITERIA);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertEquals(2, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().getFirst().getStatus());
+        assertEquals(2, result.getComponentResults().getFirst().getIterationCount());
     }
 
     @Test
@@ -102,8 +120,8 @@ class NewtonRaphsonStoppingCriteriaTest {
                 .setNewtonRaphsonStoppingCriteriaType(NewtonRaphsonStoppingCriteriaType.PER_EQUATION_TYPE_CRITERIA);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertEquals(2, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().getFirst().getStatus());
+        assertEquals(2, result.getComponentResults().getFirst().getIterationCount());
     }
 
     @Test
@@ -113,7 +131,7 @@ class NewtonRaphsonStoppingCriteriaTest {
                 .setNewtonRaphsonStoppingCriteriaType(NewtonRaphsonStoppingCriteriaType.PER_EQUATION_TYPE_CRITERIA);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertFalse(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.MAX_ITERATION_REACHED, result.getComponentResults().get(0).getStatus());
+        assertEquals(LoadFlowResult.ComponentResult.Status.MAX_ITERATION_REACHED, result.getComponentResults().getFirst().getStatus());
     }
 
     @Test
@@ -123,8 +141,8 @@ class NewtonRaphsonStoppingCriteriaTest {
                 .setNewtonRaphsonStoppingCriteriaType(NewtonRaphsonStoppingCriteriaType.PER_EQUATION_TYPE_CRITERIA);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertEquals(3, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().getFirst().getStatus());
+        assertEquals(3, result.getComponentResults().getFirst().getIterationCount());
     }
 
     @Test
@@ -134,7 +152,7 @@ class NewtonRaphsonStoppingCriteriaTest {
                 .setNewtonRaphsonStoppingCriteriaType(NewtonRaphsonStoppingCriteriaType.PER_EQUATION_TYPE_CRITERIA);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertFalse(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.MAX_ITERATION_REACHED, result.getComponentResults().get(0).getStatus());
+        assertEquals(LoadFlowResult.ComponentResult.Status.MAX_ITERATION_REACHED, result.getComponentResults().getFirst().getStatus());
     }
 
     @Test
@@ -144,16 +162,16 @@ class NewtonRaphsonStoppingCriteriaTest {
                 .setNewtonRaphsonStoppingCriteriaType(NewtonRaphsonStoppingCriteriaType.PER_EQUATION_TYPE_CRITERIA);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertEquals(2, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().getFirst().getStatus());
+        assertEquals(2, result.getComponentResults().getFirst().getIterationCount());
 
         OpenLoadFlowParameters.create(parameters)
                 .setMaxAngleMismatch(1E-10)
                 .setNewtonRaphsonStoppingCriteriaType(NewtonRaphsonStoppingCriteriaType.PER_EQUATION_TYPE_CRITERIA);
         result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertEquals(2, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().getFirst().getStatus());
+        assertEquals(2, result.getComponentResults().getFirst().getIterationCount());
     }
 
     @Test
@@ -165,8 +183,8 @@ class NewtonRaphsonStoppingCriteriaTest {
         parameters.setTransformerVoltageControlOn(true);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertEquals(4, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().getFirst().getStatus());
+        assertEquals(4, result.getComponentResults().getFirst().getIterationCount());
     }
 
     @Test
@@ -178,8 +196,8 @@ class NewtonRaphsonStoppingCriteriaTest {
         parameters.setShuntCompensatorVoltageControlOn(true);
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertTrue(result.isFullyConverged());
-        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertEquals(4, result.getComponentResults().get(0).getIterationCount());
+        assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().getFirst().getStatus());
+        assertEquals(4, result.getComponentResults().getFirst().getIterationCount());
     }
 
     @Test
@@ -229,5 +247,56 @@ class NewtonRaphsonStoppingCriteriaTest {
         assertVoltageEquals(99.7971047825933, bus2); // balanced = 99.79736062173895
         assertVoltageEquals(99.45937102112217, bus3); // balanced = 99.54462759204546
         assertVoltageEquals(99.2070528211056, bus4); // balanced = 99.29252809145005
+    }
+
+    private static Stream<NewtonRaphsonStoppingCriteria> provideStoppingCriteria() {
+        return Stream.of(new DefaultNewtonRaphsonStoppingCriteria(),
+                new PerEquationTypeStoppingCriteria(1e-4, 0.1, 0.1, 1e-4, 1e-5, 1e-5, 1e-4));
+    }
+
+    @ParameterizedTest
+    @MethodSource("provideStoppingCriteria")
+    void testDivergedStateIsNotConverged(NewtonRaphsonStoppingCriteria criteria) {
+        // a diverged state (NaN or infinite mismatches) fails no mismatch comparison, but must not be taken as converged
+        LfNetwork lfNetwork = Networks.load(EurostagFactory.fix(EurostagTutorialExample1Factory.create()), new FirstSlackBusSelector()).getFirst();
+        EquationSystem<AcVariableType, AcEquationType> equationSystem = new AcEquationSystemCreator(lfNetwork).create();
+        double[] fx = new double[equationSystem.getIndex().getColumnCount()];
+        assertTrue(criteria.test(fx, equationSystem).isStop());
+        fx[0] = Double.NaN;
+        assertFalse(criteria.test(fx, equationSystem).isStop());
+        fx[0] = Double.POSITIVE_INFINITY;
+        assertFalse(criteria.test(fx, equationSystem).isStop());
+    }
+
+    @ParameterizedTest
+    @EnumSource(NewtonRaphsonStoppingCriteriaType.class)
+    void testDivergedLoadFlowFails(NewtonRaphsonStoppingCriteriaType stoppingCriteriaType) throws IOException {
+        // an unrealistic load makes mismatches infinite: the solver must fail at once, not converge or iterate up to the limit
+        Network eurostag = EurostagTutorialExample1Factory.create();
+        eurostag.getLoad("LOAD").setP0(1e80);
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(PowsyblOpenLoadFlowReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testEsgTutoReport")
+                .build();
+        OpenLoadFlowParameters.create(parameters)
+                .setNewtonRaphsonStoppingCriteriaType(stoppingCriteriaType);
+        LoadFlowResult result = loadFlowRunner.run(eurostag, new LoadFlowRunParameters().setParameters(parameters).setReportNode(reportNode));
+        assertEquals(LoadFlowResult.ComponentResult.Status.FAILED, result.getComponentResults().getFirst().getStatus());
+        String expectedReport = """
+                + Test ESG tutorial report
+                   + Load flow on network 'sim1'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 4 buses and 4 branches
+                            Network balance: active generation=607 MW, active load=\
+                100000000000000000000000000000000000000000000000000000000000000000000000000000000 MW, \
+                reactive generation=0 MVar, reactive load=200 MVar
+                            Angle reference bus: VLHV1_0
+                            Slack bus: VLHV1_0
+                         Voltage initialization with method Uniform Values
+                         Newton-Raphson error: diverged, mismatch norm is Infinity
+                         AC load flow completed with error (solverStatus=SOLVER_FAILED, outerloopStatus=STABLE)
+                """;
+        assertTxtReportEquals(expectedReport, reportNode);
     }
 }
