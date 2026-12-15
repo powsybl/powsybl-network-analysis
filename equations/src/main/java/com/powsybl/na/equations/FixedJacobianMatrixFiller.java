@@ -129,17 +129,19 @@ class FixedJacobianMatrixFiller<V extends Enum<V> & Quantity, E extends Enum<E> 
     public void update(Matrix matrix, boolean termActiveStatusesHaveChanged) {
         Stopwatch stopwatch = Stopwatch.createStarted();
 
-        index.checkConsistency();
+        if (termActiveStatusesHaveChanged) {
+            index.checkConsistency();
 
-        // equations which can be assigned to several columns fill the elements of the column they are assigned to
-        for (var multiColumnEquation : index.getMultiColumnEquations()) {
-            Equation<V, E> equation = multiColumnEquation.getEquation();
-            if (equation.isActive()) {
-                int[] candidateColumns = multiColumnEquation.getCandidateColumns();
-                int[][] matrixElementIndexesByCandidateColumn = multiColumnEquationsMatrixElementIndexes.get(equation);
-                for (int i = 0; i < candidateColumns.length; i++) {
-                    if (candidateColumns[i] == equation.getColumn()) {
-                        equation.setMatrixElementIndexes(matrixElementIndexesByCandidateColumn[i]);
+            // equations which can be assigned to several columns fill the elements of the column they are assigned to
+            for (var multiColumnEquation : index.getMultiColumnEquations()) {
+                Equation<V, E> equation = multiColumnEquation.getEquation();
+                if (equation.isActive()) {
+                    int[] candidateColumns = multiColumnEquation.getCandidateColumns();
+                    int[][] matrixElementIndexesByCandidateColumn = multiColumnEquationsMatrixElementIndexes.get(equation);
+                    for (int i = 0; i < candidateColumns.length; i++) {
+                        if (candidateColumns[i] == equation.getColumn()) {
+                            equation.setMatrixElementIndexes(matrixElementIndexesByCandidateColumn[i]);
+                        }
                     }
                 }
             }
@@ -148,7 +150,7 @@ class FixedJacobianMatrixFiller<V extends Enum<V> & Quantity, E extends Enum<E> 
         matrix.reset();
         for (SingleEquation<V, E> eq : index.getSortedSingleEquationsToSolve()) {
             eq.der((variable, value, matrixElementIndex) -> {
-                matrix.addAtIndex(matrixElementIndex, value);
+                matrix.addQuickAtIndex(matrixElementIndex, value);
                 return matrixElementIndex; // don't change element index
             });
         }
@@ -157,7 +159,7 @@ class FixedJacobianMatrixFiller<V extends Enum<V> & Quantity, E extends Enum<E> 
         }
         // identity for the variables which are not used anymore
         for (int emptyColumn : index.getEmptyColumns()) {
-            matrix.addAtIndex(identityMatrixElementIndexes[emptyColumn], 1);
+            matrix.setQuickAtIndex(identityMatrixElementIndexes[emptyColumn], 1);
         }
 
         JacobianMatrix.LOGGER.debug(PERFORMANCE_MARKER, "Fixed Jacobian matrix values updated in {} us", stopwatch.elapsed(TimeUnit.MICROSECONDS));
