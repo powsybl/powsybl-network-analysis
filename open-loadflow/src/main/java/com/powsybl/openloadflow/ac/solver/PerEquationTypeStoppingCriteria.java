@@ -110,6 +110,8 @@ public class PerEquationTypeStoppingCriteria implements NewtonRaphsonStoppingCri
 
     @Override
     public TestResult test(double[] fx, EquationSystem<AcVariableType, AcEquationType> equationSystem) {
-        return new TestResult(computeStop(fx, equationSystem), computeNorm(fx));
+        double norm = computeNorm(fx);
+        // a diverged state (infinite or NaN mismatches) passes no mismatch test but must not be taken as converged
+        return new TestResult(Double.isFinite(norm) && computeStop(fx, equationSystem), norm);
     }
 }
