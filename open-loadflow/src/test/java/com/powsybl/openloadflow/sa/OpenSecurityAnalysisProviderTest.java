@@ -12,7 +12,7 @@ import com.powsybl.commons.config.InMemoryPlatformConfig;
 import com.powsybl.commons.config.MapModuleConfig;
 import com.powsybl.commons.test.AbstractSerDeTest;
 import com.powsybl.loadflow.LoadFlowParameters;
-import com.powsybl.na.commons.PowsyblOpenLoadFlowVersion;
+import com.powsybl.na.commons.PowsyblNetworkAnalysisVersion;
 import com.powsybl.na.commons.ProviderConstants;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.security.SecurityAnalysisParameters;
@@ -45,7 +45,7 @@ class OpenSecurityAnalysisProviderTest extends AbstractSerDeTest {
     @Test
     void basicTest() {
         assertEquals(ProviderConstants.NAME, provider.getName());
-        assertEquals(new PowsyblOpenLoadFlowVersion().getMavenProjectVersion(), provider.getVersion());
+        assertEquals(new PowsyblNetworkAnalysisVersion().getMavenProjectVersion(), provider.getVersion());
         assertEquals(ProviderConstants.NAME, provider.getLoadFlowProviderName().orElseThrow());
     }
 
