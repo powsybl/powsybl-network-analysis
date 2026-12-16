@@ -40,6 +40,9 @@ connects are estimated together.
 Only `estimate` is implemented. `analyseObservability` and `detectBadData` throw an
 `UnsupportedOperationException`.
 
+The provider writes a summary of the measurements, one line for each iteration of the solver and
+the status of the estimation to the `ReportNode` of the run parameters.
+
 ### Parameters
 
 | Parameter | What the provider does with it |
@@ -86,34 +89,6 @@ The last two parameters are safeguards of the iteration:
   current is zero, and at a flat start the current is zero in every branch without shunt
   admittance. The other measurements must therefore determine the state without the current
   measurements.
-
-### Reports
-
-The provider writes the following to the `ReportNode` of the run parameters, for each component
-or group of components that is estimated:
-
-- the number of measurements built from the IIDM measurements of the network, with the number of
-  IIDM measurements that were ignored for each reason, merged as duplicates or summed into bus
-  injections;
-- one line for each iteration of the solver;
-- the status and the number of iterations of the estimation, with the objective function value
-  when the status is `ESTIMATED` and the reason when it is not.
-
-The line of an iteration gives:
-
-- the objective function value at the state that the iteration started from;
-- the largest change of a state variable that the iteration computed, with the type and the bus
-  of that variable. The change is in per unit for a voltage magnitude (`BUS_V`) and in radians
-  for a voltage angle (`BUS_PHI`);
-- the step size, when the largest change is above the `maxStep` parameter. The solver then
-  multiplies every change by the step size.
-
-```text
-Iteration 1: objective function value=676464.028756, largest state change=0.303658 (BUS_PHI of bus VL14_0)
-Iteration 2: objective function value=6432.413963, largest state change=0.023823 (BUS_PHI of bus VL14_0)
-```
-
-The solver also logs these values at debug level.
 
 ### Results
 
