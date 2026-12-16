@@ -43,6 +43,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CompletionException;
 
@@ -422,6 +423,23 @@ class OpenStateEstimationProviderTest {
                             Step size: 0.655926 (largest state change above the maximum step 0.2)
                 """), report);
         assertTrue(report.contains("State estimation completed successfully"), report);
+    }
+
+    @Test
+    void writesTheReportInFrench() throws IOException {
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withLocale(Locale.FRANCE)
+                .withResourceBundles(StateEstimationReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters().setReportNode(reportNode);
+
+        runner.estimate(network, network.getVariantManager().getWorkingVariantId(), runParameters);
+
+        String report = LoadFlowAssert.reportToString(reportNode);
+        assertTrue(report.contains("Estimation d'état sur le réseau 'ieee14cdf'"), report);
+        assertTrue(report.contains("Itération 1 : valeur de la fonction objectif="), report);
+        assertTrue(report.contains("Estimation d'état terminée avec succès (status=ESTIMATED, iterationCount=4"), report);
     }
 
     @Test
