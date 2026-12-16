@@ -239,7 +239,14 @@ public class WlsStateEstimator {
     }
 
     /**
-     * The diagonal of G^-1, one solve per unknown, without forming the inverse.
+     * The diagonal of G^-1, without forming the inverse.
+     *
+     * <p>This method solves one linear system per unknown, and {@link #propagatedVariances} solves
+     * one per equation. On a large network these solves take more time than the iterations of the
+     * estimation. {@code LUDecomposition} can solve several right-hand sides in one call when they
+     * are given as a {@code DenseMatrix}. The number of values of a {@code DenseMatrix} is limited
+     * to {@code DenseMatrix.MAX_ELEMENT_COUNT}, so the right-hand sides of a large network would
+     * have to be solved in blocks.</p>
      */
     private double[] estimateVariances(GainFactorization factorization) {
         int unknownCount = problem.getUnknownCount();
@@ -258,7 +265,8 @@ public class WlsStateEstimator {
     }
 
     /**
-     * The diagonal of {@code H G^-1 H^T}, per equation.
+     * The diagonal of {@code H G^-1 H^T}, per equation. One linear system is solved per equation.
+     * The cost is described in {@link #estimateVariances}.
      */
     private double[] propagatedVariances(GainFactorization factorization, Matrix scaledJacobian) {
         double[] propagated = new double[problem.getEquationCount()];
