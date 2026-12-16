@@ -43,12 +43,10 @@ final class TestMeasurements {
 
     static void add(Connectable<?> connectable, String id, Measurement.Type type,
                       ThreeSides side, double value, double standardDeviation) {
-        Measurements<?> extension = (Measurements<?>) connectable.getExtensionByName(Measurements.NAME);
-        if (extension == null) {
+        if (measurementsOf(connectable) == null) {
             connectable.newExtension(MeasurementsAdder.class).add();
-            extension = (Measurements<?>) connectable.getExtensionByName(Measurements.NAME);
         }
-        extension.newMeasurement()
+        measurementsOf(connectable).newMeasurement()
                 .setId(id)
                 .setType(type)
                 .setSide(side)
@@ -58,8 +56,13 @@ final class TestMeasurements {
                 .add();
     }
 
-    static void addFromLoadFlow(Network network) {
-        addFromLoadFlow(network, new LoadFlowParameters());
+    /** The measurements of a piece of equipment, or null when it has none. */
+    static Measurements<?> measurementsOf(Connectable<?> connectable) {
+        return (Measurements<?>) connectable.getExtensionByName(Measurements.NAME);
+    }
+
+    static Network addFromLoadFlow(Network network) {
+        return addFromLoadFlow(network, new LoadFlowParameters());
     }
 
     /**
@@ -68,8 +71,12 @@ final class TestMeasurements {
      * the load flow, so the measurements are consistent with each other. A measurement is named
      * after its equipment: {@code LOAD_P} and {@code LOAD_V} on an injection, {@code LINE_Q2} at
      * side 2 of a branch.
+     *
+     * @param network    the network, which is solved and receives the measurements
+     * @param parameters the parameters of the load flow
+     * @return the same network
      */
-    static void addFromLoadFlow(Network network, LoadFlowParameters parameters) {
+    static Network addFromLoadFlow(Network network, LoadFlowParameters parameters) {
         LoadFlow.Runner runner = new LoadFlow.Runner(new OpenLoadFlowProvider(new DenseMatrixFactory()));
         assertTrue(runner.run(network, parameters).isFullyConverged(), "the reference load flow must converge");
         for (Connectable<?> connectable : network.getConnectables()) {
@@ -94,5 +101,6 @@ final class TestMeasurements {
                         RELATIVE_VOLTAGE_STANDARD_DEVIATION * terminal.getVoltageLevel().getNominalV());
             }
         }
+        return network;
     }
 }

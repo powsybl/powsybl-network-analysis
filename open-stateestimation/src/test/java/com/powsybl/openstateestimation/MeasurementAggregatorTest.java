@@ -19,7 +19,6 @@ import com.powsybl.iidm.network.Terminal;
 import com.powsybl.iidm.network.ThreeSides;
 import com.powsybl.iidm.network.ThreeWindingsTransformer;
 import com.powsybl.iidm.network.extensions.Measurement;
-import com.powsybl.iidm.network.extensions.Measurements;
 import com.powsybl.iidm.network.test.BoundaryLineNetworkFactory;
 import com.powsybl.iidm.network.test.EurostagTutorialExample1Factory;
 import com.powsybl.iidm.network.test.SvcTestCaseFactory;
@@ -31,12 +30,12 @@ import com.powsybl.na.network.LfNetwork;
 import com.powsybl.na.network.LfNetworkParameters;
 import com.powsybl.na.network.impl.Networks;
 import com.powsybl.na.test.networks.AcDcNetworkFactory;
+import com.powsybl.na.test.networks.StateEstimationNetworkFactory;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.stateestimation.StateEstimationParameters.BusInjectionPolicy;
 import com.powsybl.stateestimation.StateEstimationParameters.DuplicateMeasurementPolicy;
 import com.powsybl.stateestimation.StateEstimationParameters.ZeroInjectionMode;
 import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 
@@ -57,17 +56,8 @@ class MeasurementAggregatorTest {
     /** The load flow refuses a network with AC/DC converters unless told to model them. */
     private static final LfNetworkParameters AC_DC = new LfNetworkParameters().setAcDcNetwork(true);
 
-    private Network network;
-
-    private LfNetwork lfNetwork;
-
-    @BeforeEach
-    void setUp() {
-        network = IeeeCdfNetworkFactory.create14();
-        lfNetwork = Networks.load(network, new LfNetworkParameters()).get(0);
-    }
-
-    private List<LfMeasurement> aggregate(MeasurementAggregationParameters parameters) {
+    private static List<LfMeasurement> aggregate(Network network, MeasurementAggregationParameters parameters) {
+        LfNetwork lfNetwork = Networks.load(network, new LfNetworkParameters()).get(0);
         return new MeasurementAggregator(lfNetwork, parameters).aggregate(network);
     }
 
@@ -78,17 +68,19 @@ class MeasurementAggregatorTest {
 
     @Test
     void readsNothingFromANetworkWithNoMeters() {
-        assertTrue(aggregate(new MeasurementAggregationParameters()
+        Network network = IeeeCdfNetworkFactory.create14();
+        assertTrue(aggregate(network, new MeasurementAggregationParameters()
                 .setZeroInjectionMode(ZeroInjectionMode.IGNORED)).isEmpty());
     }
 
     @Test
     void aVoltageMeasurementIsPerUnitOfTheNominalVoltage() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var load = network.getLoad("B2-L");
         double nominalV = load.getTerminal().getVoltageLevel().getNominalV();
         TestMeasurements.add(load, "v", Measurement.Type.VOLTAGE, null, 1.03 * nominalV, 0.01 * nominalV);
 
-        var measurement = of(aggregate(new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)),
+        var measurement = of(aggregate(network, new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)),
                 AcEquationType.BUS_TARGET_V).orElseThrow();
 
         assertEquals(1.03, measurement.valuePu(), 1e-12);
@@ -97,11 +89,12 @@ class MeasurementAggregatorTest {
 
     @Test
     void aBusInjectionFlipsTheTerminalSignToGenerationPositive() {
+        Network network = IeeeCdfNetworkFactory.create14();
         // IIDM terminal convention: a load consuming 21.7 MW reads +21.7 at its terminal
         var load = network.getLoad("B2-L");
         TestMeasurements.add(load, "p", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
 
-        var measurement = of(aggregate(new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)),
+        var measurement = of(aggregate(network, new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)),
                 AcEquationType.BUS_TARGET_P).orElseThrow();
 
         assertEquals(-21.7 / PerUnit.SB, measurement.valuePu(), 1e-12,
@@ -111,13 +104,14 @@ class MeasurementAggregatorTest {
 
     @Test
     void devicesOnOneBusSumAndTheirVariancesAddUp() {
+        Network network = IeeeCdfNetworkFactory.create14();
         // bus VL2 carries both a load and a generator in the IEEE 14-bus case
         var load = network.getLoad("B2-L");
         var generator = network.getGenerator("B2-G");
         TestMeasurements.add(load, "p1", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.3);
         TestMeasurements.add(generator, "p2", Measurement.Type.ACTIVE_POWER, null, -40.0, 0.4);
 
-        var measurement = of(aggregate(new MeasurementAggregationParameters()), AcEquationType.BUS_TARGET_P).orElseThrow();
+        var measurement = of(aggregate(network, new MeasurementAggregationParameters()), AcEquationType.BUS_TARGET_P).orElseThrow();
 
         assertEquals(-(21.7 - 40.0) / PerUnit.SB, measurement.valuePu(), 1e-12);
         assertEquals(Math.hypot(0.3, 0.4) / PerUnit.SB, measurement.sigmaPu(), 1e-12,
@@ -126,13 +120,14 @@ class MeasurementAggregatorTest {
 
     @Test
     void requireAllMeteredFormsNoInjectionWhenADeviceHasNoMeter() {
+        Network network = IeeeCdfNetworkFactory.create14();
         // only the load is metered; the generator on the same bus is not
         TestMeasurements.add(network.getLoad("B2-L"), "p1", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.3);
 
-        assertTrue(of(aggregate(new MeasurementAggregationParameters()
+        assertTrue(of(aggregate(network, new MeasurementAggregationParameters()
                 .setZeroInjectionMode(ZeroInjectionMode.IGNORED)), AcEquationType.BUS_TARGET_P).isEmpty());
 
-        assertTrue(of(aggregate(new MeasurementAggregationParameters()
+        assertTrue(of(aggregate(network, new MeasurementAggregationParameters()
                         .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)
                         .setZeroInjectionMode(ZeroInjectionMode.IGNORED)), AcEquationType.BUS_TARGET_P).isPresent(),
                 "summing the metered devices is the other policy, and it does form one");
@@ -140,10 +135,11 @@ class MeasurementAggregatorTest {
 
     @Test
     void aShuntMeasurementIsIgnoredBecauseTheModelAlreadyCarriesIt() {
+        Network network = IeeeCdfNetworkFactory.create14();
         // bus VL9 carries a load and a shunt compensator
         TestMeasurements.add(network.getShuntCompensator("B9-SH"), "q", Measurement.Type.REACTIVE_POWER, null, -19.0, 0.5);
 
-        assertTrue(of(aggregate(new MeasurementAggregationParameters()
+        assertTrue(of(aggregate(network, new MeasurementAggregationParameters()
                         .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)
                         .setZeroInjectionMode(ZeroInjectionMode.IGNORED)), AcEquationType.BUS_TARGET_Q).isEmpty(),
                 "a shunt sits in the network admittance, so its measurement would count it twice");
@@ -151,10 +147,11 @@ class MeasurementAggregatorTest {
 
     @Test
     void aShuntDoesNotCountAsADeviceAwaitingAMeter() {
+        Network network = IeeeCdfNetworkFactory.create14();
         // VL9 holds one real device, the load, plus a shunt that the model already carries
         TestMeasurements.add(network.getLoad("B9-L"), "q", Measurement.Type.REACTIVE_POWER, null, 16.6, 0.4);
 
-        var measurement = of(aggregate(new MeasurementAggregationParameters()), AcEquationType.BUS_TARGET_Q).orElseThrow();
+        var measurement = of(aggregate(network, new MeasurementAggregationParameters()), AcEquationType.BUS_TARGET_Q).orElseThrow();
 
         assertEquals(-16.6 / PerUnit.SB, measurement.valuePu(), 1e-12,
                 "requiring every device to be metered must not wait for a meter on the shunt");
@@ -288,10 +285,8 @@ class MeasurementAggregatorTest {
 
     @Test
     void measurementsOfALoadFlowLeadBackToItAcrossALineWithoutImpedance() {
-        Network coupled = IeeeCdfNetworkFactory.create14();
+        Network coupled = TestMeasurements.addFromLoadFlow(StateEstimationNetworkFactory.createIeee14WithLineWithoutImpedance());
         Line line = coupled.getLine("L1-2-1");
-        line.setR(0).setX(0).setG1(0).setB1(0).setG2(0).setB2(0);
-        TestMeasurements.addFromLoadFlow(coupled);
 
         // the load flow carries such a line without an impedance, and the estimator needs the smallest one it can resolve
         LfNetwork withMinimumImpedance = Networks.load(coupled, new LfNetworkParameters().setMinImpedance(true)
@@ -327,10 +322,11 @@ class MeasurementAggregatorTest {
 
     @Test
     void aBranchFlowKeepsItsSideAndIsPerUnitOnTheHundredMvaBase() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var line = network.getLine("L1-2-1");
         TestMeasurements.add(line, "p", Measurement.Type.ACTIVE_POWER, ThreeSides.ONE, 156.9, 1.0);
 
-        var measurement = of(aggregate(new MeasurementAggregationParameters()), AcEquationType.BRANCH_TARGET_P1).orElseThrow();
+        var measurement = of(aggregate(network, new MeasurementAggregationParameters()), AcEquationType.BRANCH_TARGET_P1).orElseThrow();
 
         assertEquals(156.9 / PerUnit.SB, measurement.valuePu(), 1e-12);
         assertEquals(1.0 / PerUnit.SB, measurement.sigmaPu(), 1e-12);
@@ -338,21 +334,23 @@ class MeasurementAggregatorTest {
 
     @Test
     void aCurrentMeasurementIsPerUnitOfTheBaseCurrentAtItsSide() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var line = network.getLine("L1-2-1");
         double nominalV = line.getTerminal1().getVoltageLevel().getNominalV();
         double amps = 400.0;
         TestMeasurements.add(line, "i", Measurement.Type.CURRENT, ThreeSides.ONE, amps, 4.0);
 
-        var measurement = of(aggregate(new MeasurementAggregationParameters()), AcEquationType.BRANCH_TARGET_I1).orElseThrow();
+        var measurement = of(aggregate(network, new MeasurementAggregationParameters()), AcEquationType.BRANCH_TARGET_I1).orElseThrow();
 
         assertEquals(amps / PerUnit.ib(nominalV), measurement.valuePu(), 1e-12);
     }
 
     @Test
     void skipsWhatItCannotEstimate() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var load = network.getLoad("B2-L");
         TestMeasurements.add(load, "invalid", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.3);
-        load.getExtension(Measurements.class).getMeasurement("invalid").setValid(false);
+        TestMeasurements.measurementsOf(load).getMeasurement("invalid").setValid(false);
 
         TestMeasurements.add(load, "noSigma", Measurement.Type.REACTIVE_POWER, null, 12.7, Double.NaN);
         TestMeasurements.add(load, "infinite", Measurement.Type.ACTIVE_POWER, null, Double.POSITIVE_INFINITY, 0.3);
@@ -360,18 +358,19 @@ class MeasurementAggregatorTest {
         TestMeasurements.add(load, "frequency", Measurement.Type.FREQUENCY, null, 50.0, 0.01);
         TestMeasurements.add(load, "angle", Measurement.Type.ANGLE, null, -5.0, 0.1);
 
-        assertTrue(aggregate(new MeasurementAggregationParameters()
+        assertTrue(aggregate(network, new MeasurementAggregationParameters()
                 .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)
                 .setZeroInjectionMode(ZeroInjectionMode.IGNORED)).isEmpty());
     }
 
     @Test
     void theStandardDeviationFloorIsRelativeToTheMeasurement() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var line = network.getLine("L1-2-1");
         TestMeasurements.add(line, "p", Measurement.Type.ACTIVE_POWER, ThreeSides.ONE, 100.0, 0.01);
 
         var parameters = new MeasurementAggregationParameters().setRelativeStandardDeviationFloor(0.02);
-        var measurement = of(aggregate(parameters), AcEquationType.BRANCH_TARGET_P1).orElseThrow();
+        var measurement = of(aggregate(network, parameters), AcEquationType.BRANCH_TARGET_P1).orElseThrow();
 
         assertEquals(0.02 * (100.0 / PerUnit.SB), measurement.sigmaPu(), 1e-12,
                 "the declared 0.01 MW is below the 2% floor, so the floor applies");
@@ -397,8 +396,9 @@ class MeasurementAggregatorTest {
 
     @Test
     void aBusWithNoDeviceEntersAsAZeroInjectionPseudoMeasurement() {
+        Network network = IeeeCdfNetworkFactory.create14();
         // IEEE 14 bus 7 carries no load and no generator, the textbook zero injection bus
-        List<LfMeasurement> measurements = aggregate(new MeasurementAggregationParameters());
+        List<LfMeasurement> measurements = aggregate(network, new MeasurementAggregationParameters());
 
         assertEquals(2, measurements.size(), "one active and one reactive pseudo-measurement");
         for (LfMeasurement measurement : measurements) {
@@ -426,9 +426,10 @@ class MeasurementAggregatorTest {
 
     @Test
     void aMeteredBusIsNeverTreatedAsAZeroInjection() {
+        Network network = IeeeCdfNetworkFactory.create14();
         TestMeasurements.add(network.getLoad("B2-L"), "p", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
 
-        List<LfMeasurement> measurements = aggregate(new MeasurementAggregationParameters()
+        List<LfMeasurement> measurements = aggregate(network, new MeasurementAggregationParameters()
                 .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
 
         assertTrue(measurements.stream()
@@ -438,7 +439,8 @@ class MeasurementAggregatorTest {
 
     @Test
     void theZeroInjectionStandardDeviationIsConfigurable() {
-        List<LfMeasurement> measurements = aggregate(new MeasurementAggregationParameters()
+        Network network = IeeeCdfNetworkFactory.create14();
+        List<LfMeasurement> measurements = aggregate(network, new MeasurementAggregationParameters()
                 .setZeroInjectionStandardDeviationPu(1e-5));
 
         assertEquals(1e-5, of(measurements, AcEquationType.BUS_TARGET_P).orElseThrow().sigmaPu(), 1e-15);
@@ -446,12 +448,13 @@ class MeasurementAggregatorTest {
 
     @Test
     void twoMetersOnOneQuantityMergeByInverseVariance() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var load = network.getLoad("B2-L");
         double nominalV = load.getTerminal().getVoltageLevel().getNominalV();
         TestMeasurements.add(load, "v1", Measurement.Type.VOLTAGE, null, 1.02 * nominalV, 0.01 * nominalV);
         TestMeasurements.add(load, "v2", Measurement.Type.VOLTAGE, null, 1.04 * nominalV, 0.02 * nominalV);
 
-        List<LfMeasurement> measurements = aggregate(new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
+        List<LfMeasurement> measurements = aggregate(network, new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
 
         assertEquals(1, measurements.stream().filter(m -> m.type() == AcEquationType.BUS_TARGET_V).count());
         var merged = of(measurements, AcEquationType.BUS_TARGET_V).orElseThrow();
@@ -463,6 +466,7 @@ class MeasurementAggregatorTest {
 
     @Test
     void voltmetersInDifferentBaysOfOneBusReadTheSameQuantity() {
+        Network network = IeeeCdfNetworkFactory.create14();
         // a voltage measurement hangs off a device, and every bay of a bus sees the same voltage
         var load = network.getLoad("B2-L");
         var generator = network.getGenerator("B2-G");
@@ -470,7 +474,7 @@ class MeasurementAggregatorTest {
         TestMeasurements.add(load, "v", Measurement.Type.VOLTAGE, null, 1.02 * nominalV, 0.01 * nominalV);
         TestMeasurements.add(generator, "v", Measurement.Type.VOLTAGE, null, 1.04 * nominalV, 0.02 * nominalV);
 
-        List<LfMeasurement> measurements = aggregate(new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
+        List<LfMeasurement> measurements = aggregate(network, new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
 
         assertEquals(1, measurements.stream().filter(m -> m.type() == AcEquationType.BUS_TARGET_V).count(),
                 "two bays reporting one bus voltage are one measurement of it");
@@ -479,12 +483,13 @@ class MeasurementAggregatorTest {
 
     @Test
     void keepAllLetsEveryMeasurementContributeItsOwnRow() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var load = network.getLoad("B2-L");
         double nominalV = load.getTerminal().getVoltageLevel().getNominalV();
         TestMeasurements.add(load, "v1", Measurement.Type.VOLTAGE, null, 1.02 * nominalV, 0.01 * nominalV);
         TestMeasurements.add(load, "v2", Measurement.Type.VOLTAGE, null, 1.04 * nominalV, 0.02 * nominalV);
 
-        List<LfMeasurement> measurements = aggregate(new MeasurementAggregationParameters()
+        List<LfMeasurement> measurements = aggregate(network, new MeasurementAggregationParameters()
                 .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)
                 .setDuplicateMeasurementPolicy(DuplicateMeasurementPolicy.KEEP_ALL));
 
@@ -496,6 +501,7 @@ class MeasurementAggregatorTest {
 
     @Test
     void throwNamesTheQuantityAndThePlaceThatDuplicated() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var load = network.getLoad("B2-L");
         double nominalV = load.getTerminal().getVoltageLevel().getNominalV();
         TestMeasurements.add(load, "v1", Measurement.Type.VOLTAGE, null, 1.02 * nominalV, 0.01 * nominalV);
@@ -505,7 +511,7 @@ class MeasurementAggregatorTest {
                 .setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)
                 .setDuplicateMeasurementPolicy(DuplicateMeasurementPolicy.THROW);
 
-        PowsyblException thrown = assertThrows(PowsyblException.class, () -> aggregate(parameters));
+        PowsyblException thrown = assertThrows(PowsyblException.class, () -> aggregate(network, parameters));
         assertTrue(thrown.getMessage().contains("BUS_TARGET_V"), thrown.getMessage());
         assertTrue(thrown.getMessage().contains(load.getTerminal().getBusView().getBus().getId()),
                 thrown.getMessage());
@@ -513,11 +519,12 @@ class MeasurementAggregatorTest {
 
     @Test
     void twoMetersOnOneDeviceDoNotCountItsPowerTwice() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var load = network.getLoad("B2-L");
         TestMeasurements.add(load, "p1", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
         TestMeasurements.add(load, "p2", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
 
-        var injection = of(aggregate(new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)),
+        var injection = of(aggregate(network, new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)),
                 AcEquationType.BUS_TARGET_P)
                 .orElseThrow();
 
@@ -527,13 +534,13 @@ class MeasurementAggregatorTest {
     }
 
     /** The warnings logged while aggregating with these parameters. */
-    private List<String> warningsOf(MeasurementAggregationParameters parameters) {
+    private static List<String> warningsOf(Network network, MeasurementAggregationParameters parameters) {
         Logger logger = (Logger) LoggerFactory.getLogger(MeasurementAggregator.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
         try {
-            aggregate(parameters);
+            aggregate(network, parameters);
         } finally {
             logger.detachAppender(appender);
         }
@@ -545,11 +552,12 @@ class MeasurementAggregatorTest {
 
     @Test
     void mergedMeasurementsThatDisagreeAreReported() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var line = network.getLine("L1-2-1");
         TestMeasurements.add(line, "p1", Measurement.Type.ACTIVE_POWER, ThreeSides.ONE, 100.0, 2.0);
         TestMeasurements.add(line, "p2", Measurement.Type.ACTIVE_POWER, ThreeSides.ONE, 160.0, 2.0);
 
-        List<String> warnings = warningsOf(new MeasurementAggregationParameters());
+        List<String> warnings = warningsOf(network, new MeasurementAggregationParameters());
 
         // 60 MW apart, each within 2 MW: 60 / sqrt(2^2 + 2^2)
         assertEquals(1, warnings.size(), warnings.toString());
@@ -558,20 +566,22 @@ class MeasurementAggregatorTest {
 
     @Test
     void mergedMeasurementsThatAgreeAreNotReported() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var line = network.getLine("L1-2-1");
         TestMeasurements.add(line, "p1", Measurement.Type.ACTIVE_POWER, ThreeSides.ONE, 100.0, 2.0);
         TestMeasurements.add(line, "p2", Measurement.Type.ACTIVE_POWER, ThreeSides.ONE, 102.0, 2.0);
 
-        assertTrue(warningsOf(new MeasurementAggregationParameters()).isEmpty());
+        assertTrue(warningsOf(network, new MeasurementAggregationParameters()).isEmpty());
     }
 
     @Test
     void metersOnOneDeviceThatDisagreeAreReported() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var load = network.getLoad("B2-L");
         TestMeasurements.add(load, "p1", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
         TestMeasurements.add(load, "p2", Measurement.Type.ACTIVE_POWER, null, 30.0, 0.5);
 
-        List<String> warnings = warningsOf(new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
+        List<String> warnings = warningsOf(network, new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
 
         assertEquals(1, warnings.size(), warnings.toString());
         assertTrue(warnings.get(0).contains(load.getId()), warnings.get(0));
@@ -579,11 +589,12 @@ class MeasurementAggregatorTest {
 
     @Test
     void namesTheIidmMeasurementAnLfMeasurementCameFrom() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var load = network.getLoad("B2-L");
         double nominalV = load.getTerminal().getVoltageLevel().getNominalV();
         TestMeasurements.add(load, "v", Measurement.Type.VOLTAGE, null, 1.03 * nominalV, 0.01 * nominalV);
 
-        var measurement = of(aggregate(new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)),
+        var measurement = of(aggregate(network, new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)),
                 AcEquationType.BUS_TARGET_V).orElseThrow();
 
         assertEquals(List.of("v"), measurement.sourceMeasurementIds(),
@@ -593,12 +604,13 @@ class MeasurementAggregatorTest {
 
     @Test
     void aBusInjectionNamesEveryDeviceMeasurementSummedIntoIt() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var load = network.getLoad("B2-L");
         var generator = network.getGenerator("B2-G");
         TestMeasurements.add(load, "p1", Measurement.Type.ACTIVE_POWER, null, 21.7, 0.3);
         TestMeasurements.add(generator, "p2", Measurement.Type.ACTIVE_POWER, null, -40.0, 0.4);
 
-        var measurement = of(aggregate(new MeasurementAggregationParameters()), AcEquationType.BUS_TARGET_P).orElseThrow();
+        var measurement = of(aggregate(network, new MeasurementAggregationParameters()), AcEquationType.BUS_TARGET_P).orElseThrow();
 
         assertEquals(List.of("p1", "p2"), measurement.sourceMeasurementIds(),
                 "an injection is a sum of device measurements, so either of them can be the bad one");
@@ -606,12 +618,13 @@ class MeasurementAggregatorTest {
 
     @Test
     void aMergedMeasurementNamesBothMetersItCameFrom() {
+        Network network = IeeeCdfNetworkFactory.create14();
         var load = network.getLoad("B2-L");
         double nominalV = load.getTerminal().getVoltageLevel().getNominalV();
         TestMeasurements.add(load, "v1", Measurement.Type.VOLTAGE, null, 1.02 * nominalV, 0.01 * nominalV);
         TestMeasurements.add(load, "v2", Measurement.Type.VOLTAGE, null, 1.04 * nominalV, 0.02 * nominalV);
 
-        var merged = of(aggregate(new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)),
+        var merged = of(aggregate(network, new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED)),
                 AcEquationType.BUS_TARGET_V).orElseThrow();
 
         assertEquals(List.of("v1", "v2"), merged.sourceMeasurementIds(),
@@ -621,7 +634,8 @@ class MeasurementAggregatorTest {
 
     @Test
     void aZeroInjectionPseudoMeasurementNamesNoMeter() {
-        List<LfMeasurement> measurements = aggregate(new MeasurementAggregationParameters());
+        Network network = IeeeCdfNetworkFactory.create14();
+        List<LfMeasurement> measurements = aggregate(network, new MeasurementAggregationParameters());
 
         assertFalse(measurements.isEmpty());
         for (LfMeasurement measurement : measurements) {
@@ -632,13 +646,14 @@ class MeasurementAggregatorTest {
 
     @Test
     void aMeasurementWithoutAnIdentifierIsStillRead() {
+        Network network = IeeeCdfNetworkFactory.create14();
         // IIDM lets a measurement go without one
         var load = network.getLoad("B2-L");
         double nominalV = load.getTerminal().getVoltageLevel().getNominalV();
         TestMeasurements.add(load, null, Measurement.Type.VOLTAGE, null, 1.03 * nominalV, 0.01 * nominalV);
         TestMeasurements.add(load, null, Measurement.Type.ACTIVE_POWER, null, 21.7, 0.5);
 
-        List<LfMeasurement> measurements = aggregate(new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
+        List<LfMeasurement> measurements = aggregate(network, new MeasurementAggregationParameters().setBusInjectionPolicy(BusInjectionPolicy.SUM_METERED));
 
         var voltage = of(measurements, AcEquationType.BUS_TARGET_V).orElseThrow();
         assertEquals(1.03, voltage.valuePu(), 1e-12);
