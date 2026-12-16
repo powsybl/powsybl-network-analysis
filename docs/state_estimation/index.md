@@ -90,29 +90,6 @@ The last two parameters are safeguards of the iteration:
   admittance. The other measurements must therefore determine the state without the current
   measurements.
 
-### Results
-
-| In the result | What it holds |
-|---|---|
-| `ComponentResult` | One per synchronous component. Components estimated together have the same status and iteration count. Each has its own reference bus and objective function value |
-| `BusResult` | One per bus of the bus view, with its voltage and the power of its equipment. The active and reactive power have the sign and scope of `Bus.getP()` and `Bus.getQ()`: positive for consumption, and the reactive power includes the shunt compensators of the bus. The star bus of a three-winding transformer and the bus at the far end of a boundary line do not exist in the network and are left out |
-| `BranchResult` | Lines, two-winding transformers, tie lines, and boundary lines that are not part of a tie line. For such a boundary line, side 1 is the network side |
-| `ThreeWindingsTransformerResult` | The three legs. The values of a leg without an estimate are `NaN` |
-| `InjectionResult` | A shunt compensator, computed from the voltage at its bus. A generator, load or other device when it is the only one at its bus. The estimate gives only the sum of the devices of a bus, so devices that share a bus are not reported. Their sum is in the `BusResult` |
-| `MeasurementResult` | One per IIDM measurement that the estimation used, in the sign convention of that IIDM measurement. IIDM measurements that were summed into a bus injection or merged as duplicates all carry the values of the summed or merged measurement |
-| `QuantityAccuracy` | The standard deviation of each estimated voltage magnitude. The accuracy of flows and injections is not reported yet |
-
-A component whose status is not `ESTIMATED` contributes only its `ComponentResult`, because the
-state at which its iteration stopped is not an estimate.
-
-Three values of the result are computed as follows:
-
-- The objective function value of a `ComponentResult` is the weighted sum of squared residuals.
-- The standard deviation in a `QuantityAccuracy` comes from the diagonal of the inverse of the
-  gain matrix. It depends on the position of the meters and on the standard deviation of each one.
-- The normalized residual of a `MeasurementResult` is the residual divided by the standard
-  deviation of the residual.
-
 ## Measurements
 
 The estimator uses these types of IIDM measurement:
@@ -196,7 +173,30 @@ end is modeled with the open-branch terms of the load flow. If such a branch has
 admittance, it carries no current. A current measurement at its connected end then does not depend
 on the state, and its whole value remains in its residual.
 
-## How a run can end
+## Results
+
+| In the result | What it holds |
+|---|---|
+| `ComponentResult` | One per synchronous component. Components estimated together have the same status and iteration count. Each has its own reference bus and objective function value |
+| `BusResult` | One per bus of the bus view, with its voltage and the power of its equipment. The active and reactive power have the sign and scope of `Bus.getP()` and `Bus.getQ()`: positive for consumption, and the reactive power includes the shunt compensators of the bus. The star bus of a three-winding transformer and the bus at the far end of a boundary line do not exist in the network and are left out |
+| `BranchResult` | Lines, two-winding transformers, tie lines, and boundary lines that are not part of a tie line. For such a boundary line, side 1 is the network side |
+| `ThreeWindingsTransformerResult` | The three legs. The values of a leg without an estimate are `NaN` |
+| `InjectionResult` | A shunt compensator, computed from the voltage at its bus. A generator, load or other device when it is the only one at its bus. The estimate gives only the sum of the devices of a bus, so devices that share a bus are not reported. Their sum is in the `BusResult` |
+| `MeasurementResult` | One per IIDM measurement that the estimation used, in the sign convention of that IIDM measurement. IIDM measurements that were summed into a bus injection or merged as duplicates all carry the values of the summed or merged measurement |
+| `QuantityAccuracy` | The standard deviation of each estimated voltage magnitude. The accuracy of flows and injections is not reported yet |
+
+A component whose status is not `ESTIMATED` contributes only its `ComponentResult`, because the
+state at which its iteration stopped is not an estimate.
+
+Three values of the result are computed as follows:
+
+- The objective function value of a `ComponentResult` is the weighted sum of squared residuals.
+- The standard deviation in a `QuantityAccuracy` comes from the diagonal of the inverse of the
+  gain matrix. It depends on the position of the meters and on the standard deviation of each one.
+- The normalized residual of a `MeasurementResult` is the residual divided by the standard
+  deviation of the residual.
+
+### Status of a component
 
 The status of a `ComponentResult` is `ESTIMATED` when the iteration met the tolerance. The three
 other statuses are kept apart, because each requires a different reaction from the user:
