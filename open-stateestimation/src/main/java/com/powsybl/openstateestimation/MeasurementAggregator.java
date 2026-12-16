@@ -55,25 +55,15 @@ import java.util.stream.Collectors;
 /**
  * Converts the IIDM measurements of a network into the {@link LfMeasurement}s the estimator uses:
  * voltage magnitudes and power injections at buses, power flows and current magnitudes at branch
- * sides.
+ * sides. The section "Measurements" of the state estimation documentation describes which
+ * measurements are used, how the measurements of devices are summed into a bus injection, and how
+ * duplicates are handled.
  *
- * <p>Measurements are taken in the IIDM terminal convention, positive meaning power flowing from
- * the bus into the equipment, which is what {@code Terminal.getP()} means. A bus injection is
- * generation-positive, so forming one negates the sum. A meter in a generator bay commonly
- * reports generation as positive instead, so whether a source follows the terminal convention
- * is the first thing to confirm about a new feed.</p>
+ * <p>An IIDM power measurement is positive when power flows from the bus into the equipment. A
+ * bus injection is positive for generation, so the sum of the device measurements is negated.</p>
  *
- * <p>Equipment is sorted by how {@code LfNetwork} carries it, which is not always how IIDM
- * classes it. Loads, generators, batteries, converter stations, AC/DC converters and static var
- * compensators are devices, and their measurements sum into the bus injection. Of an AC/DC converter
- * only the AC side is read, and nothing behind it is estimated. A shunt compensator is part of the
- * network admittance, so the injection equation already holds its term and its measurement is left
- * out. A boundary line is an injection in IIDM and a branch in {@code LfNetwork}, so its
- * measurement is a branch flow.</p>
- *
- * <p>Everything leaves per unit on the {@code LfNetwork}'s own base: power on
- * {@link PerUnit#SB}, voltage on the bus nominal voltage, current on the base current of the
- * nominal voltage at the measured side.</p>
+ * <p>The values are converted to per unit: power on {@link PerUnit#SB}, voltage on the nominal
+ * voltage of the bus, current on the base current of the nominal voltage at the measured side.</p>
  *
  * <p>Terminals are resolved in the bus view, so the {@code LfNetwork} must be loaded in the bus
  * view as well.</p>

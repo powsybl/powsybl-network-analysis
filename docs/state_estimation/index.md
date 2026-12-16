@@ -152,7 +152,9 @@ A device is a piece of equipment that injects power at a bus: a load, a generato
 converter station, a static var compensator or the AC side of an AC/DC converter.
 
 A power measurement follows the convention of an IIDM terminal. A positive value is power that
-flows from the bus into the equipment, as `Terminal.getP()` returns it.
+flows from the bus into the equipment, as `Terminal.getP()` returns it. Check the sign convention
+of a measurement source before its values are stored in the network. For example, a meter at a
+generator often reports generation as a positive value, which is the opposite sign.
 
 The estimator ignores a measurement:
 
