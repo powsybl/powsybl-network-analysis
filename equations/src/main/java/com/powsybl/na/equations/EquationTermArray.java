@@ -26,7 +26,7 @@ import java.util.Objects;
 import java.util.function.DoubleSupplier;
 
 /**
- * @author Geoffroy Jamgotchian <geoffroy.jamgotchian at rte-france.com>
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class EquationTermArray<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> {
 
@@ -118,6 +118,10 @@ public class EquationTermArray<V extends Enum<V> & Quantity, E extends Enum<E> &
 
     public MutableBoolean getTermActiveRef(int termNum) {
         return termActive.get(termNum);
+    }
+
+    public int getTermCount() {
+        return termElementNums.size();
     }
 
     public int getEquationElementNum(int termNum) {

@@ -289,7 +289,7 @@ public class FastDecoupled extends AbstractAcSolver {
             // test stopping criteria
             NewtonRaphsonStoppingCriteria.TestResult testResult = parameters.getStoppingCriteria().test(equationVector.getArray(), equationSystem);
 
-            return reportAndReturnStatus(LOGGER, testResult, iterationReportNode);
+            return reportAndReturnStatus(LOGGER, testResult, reportNode, iterationReportNode);
         } finally {
             iterations.increment();
         }
