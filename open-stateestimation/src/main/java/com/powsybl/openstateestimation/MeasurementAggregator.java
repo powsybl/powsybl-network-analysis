@@ -50,7 +50,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 /**
  * Converts the IIDM measurements of a network into the {@link LfMeasurement}s the estimator uses:
@@ -136,8 +135,7 @@ public class MeasurementAggregator {
         injections.forEach((key, bucket) -> toBusInjectionLfMeasurement(key, bucket).ifPresent(aggregated::add));
         aggregated.addAll(zeroInjectionLfMeasurements(network));
         List<LfMeasurement> resolved = resolveDuplicates(aggregated);
-        logSummary(iidmMeasurementCount, resolved.size(), aggregated.size() - resolved.size());
-        reportSummary(iidmMeasurementCount, resolved.size(), aggregated.size() - resolved.size());
+        reportAndLogSummary(iidmMeasurementCount, resolved.size(), aggregated.size() - resolved.size());
         return resolved;
     }
 
@@ -499,7 +497,7 @@ public class MeasurementAggregator {
         return side.getNum() <= terminals.size() ? terminals.get(side.getNum() - 1) : null;
     }
 
-    /** Why a measurement was left out. Each reason is counted for the summary logged per network. */
+    /** Why a measurement was left out. Each reason is counted for the summary that is reported and logged per network. */
     private enum Skipped {
         INVALID("flagged invalid"),
         NOT_FINITE("value is not a finite number"),
@@ -532,57 +530,31 @@ public class MeasurementAggregator {
     }
 
     /**
-     * Accounts for every measurement the network carried. A feed that silently loses a tenth of its
-     * measurements looks the same as one that does not, so the counts say where they went.
-     * Measurements outside this network are normal, since one network per connected component is
-     * aggregated separately.
+     * Reports and logs the number of measurements that were built, ignored for each reason, merged as
+     * duplicates and summed into bus injections. The measurements on equipment outside this network
+     * are logged but not reported: when several networks are estimated, each network would report
+     * the measurements of the others.
      */
-    private void logSummary(int iidmMeasurementCount, int produced, int merged) {
-        int skippedCount = skipped.values().stream().mapToInt(Integer::intValue).sum();
-        if (skippedCount == 0 && merged == 0 && summedIntoInjections == 0 && zeroInjectionsAdded == 0) {
-            LOGGER.info("Network {}: aggregated {} measurements from {} IIDM measurements", lfNetwork, produced, iidmMeasurementCount);
-            return;
-        }
-        StringBuilder detail = new StringBuilder();
-        if (skippedCount > 0) {
-            detail.append(", ").append(skippedCount).append(" skipped: ")
-                    .append(skipped.entrySet().stream()
-                            .filter(e -> e.getValue() > 0)
-                            .map(e -> e.getValue() + " " + e.getKey())
-                            .collect(Collectors.joining(", ")));
-        }
-        if (merged > 0) {
-            detail.append(", ").append(merged).append(" merged as duplicates");
-        }
-        if (summedIntoInjections > 0) {
-            detail.append(", ").append(summedIntoInjections).append(" summed into bus injections");
-        }
-        if (zeroInjectionsAdded > 0) {
-            detail.append(", ").append(zeroInjectionsAdded).append(" added at zero injection buses");
-        }
-        LOGGER.info("Network {}: aggregated {} measurements from {} IIDM measurements{}",
-                lfNetwork, produced, iidmMeasurementCount, detail);
-    }
-
-    /**
-     * Writes the summary to the report node of the network. Measurements outside this network
-     * are left out, because they belong to another network of the same estimation.
-     */
-    private void reportSummary(int iidmMeasurementCount, int produced, int merged) {
+    private void reportAndLogSummary(int iidmMeasurementCount, int produced, int merged) {
         ReportNode reportNode = StateEstimationReports.reportMeasurementAggregation(lfNetwork.getReportNode(), produced, iidmMeasurementCount);
+        LOGGER.info("Network {}: {} measurements built from {} IIDM measurements", lfNetwork, produced, iidmMeasurementCount);
         skipped.forEach((reason, count) -> {
             if (reason != Skipped.OUTSIDE_NETWORK) {
                 StateEstimationReports.reportIgnoredMeasurements(reportNode, count, reason.toString());
             }
+            LOGGER.info("Network {}: {} IIDM measurements ignored: {}", lfNetwork, count, reason);
         });
         if (merged > 0) {
             StateEstimationReports.reportMergedMeasurements(reportNode, merged);
+            LOGGER.info("Network {}: {} measurements merged as duplicates", lfNetwork, merged);
         }
         if (summedIntoInjections > 0) {
             StateEstimationReports.reportMeasurementsSummedIntoBusInjections(reportNode, summedIntoInjections);
+            LOGGER.info("Network {}: {} IIDM measurements summed with another one into a bus injection", lfNetwork, summedIntoInjections);
         }
         if (zeroInjectionsAdded > 0) {
             StateEstimationReports.reportZeroInjections(reportNode, zeroInjectionsAdded);
+            LOGGER.info("Network {}: {} zero injection pseudo-measurements added", lfNetwork, zeroInjectionsAdded);
         }
     }
 
