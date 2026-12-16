@@ -143,7 +143,10 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
         if (hvdc != null && hvdc.isAcEmulation() && !hvdc.isDisabled()) {
             LfHvdc.AcEmulationControl emulationControl = hvdc.getAcEmulationControl();
             emulationControl.computeAcEmulationActivePowerFlow();
-            return hvdc.getConverterStation1() == this ? -emulationControl.getComputedAcEmulationP1() : -emulationControl.getComputedAcEmulationP2();
+            double targetP = hvdc.getConverterStation1() == this ? -emulationControl.getComputedAcEmulationP1() : -emulationControl.getComputedAcEmulationP2();
+            if (!Double.isNaN(targetP)) { // if called before any computation (for example at network loading), targetP is NaN
+                return targetP;
+            }
         }
         return super.getTargetP();
     }

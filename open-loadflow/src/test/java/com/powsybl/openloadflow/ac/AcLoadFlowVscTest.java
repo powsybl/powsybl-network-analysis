@@ -243,6 +243,29 @@ class AcLoadFlowVscTest {
     }
 
     @Test
+    void testHvdcAcEmulationWithExtrapolationDoesNotFail() {
+        LoadFlow.Runner loadFlowRunner = new LoadFlow.Runner(new OpenLoadFlowProvider(commonTestConfig.matrixFactory()));
+        LoadFlowParameters parameters = new LoadFlowParameters().setHvdcAcEmulation(true);
+        Network network = HvdcNetworkFactory.createWithHvdcInAcEmulation();
+        network.getHvdcLine("hvdc34").setActivePowerSetpoint(0)
+                .newExtension(HvdcAngleDroopActivePowerControlAdder.class)
+                .withDroop(180)
+                .withP0(0.f)
+                .withEnabled(true)
+                .add();
+        VscConverterStation cs4 = network.getVscConverterStation("cs4");
+        cs4.newReactiveCapabilityCurve()
+                .beginPoint().setP(-0.2330).setMinQ(-6).setMaxQ(2).endPoint()
+                .beginPoint().setP(0).setMinQ(-1).setMaxQ(1).endPoint()
+                .add();
+        OpenLoadFlowParameters.create(parameters)
+                .setExtrapolateReactiveLimits(true)
+                .setForceTargetQInReactiveLimits(true);
+        LoadFlowResult result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
+    }
+
+    @Test
     void testHvdcAcEmulationNonSupported() {
         Network network = HvdcNetworkFactory.createVsc();
         network.getHvdcLine("hvdc23").newExtension(HvdcAngleDroopActivePowerControlAdder.class)
