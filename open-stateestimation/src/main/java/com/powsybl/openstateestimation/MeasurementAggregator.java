@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Converts the IIDM measurements of a network into the {@link LfMeasurement}s the estimator uses:
@@ -337,34 +338,33 @@ public class MeasurementAggregator {
      * place. Bus injections cannot collide here, since one is formed per bus and quantity.
      */
     private List<LfMeasurement> resolveDuplicates(List<LfMeasurement> measurements) {
-        Map<DuplicateKey, List<LfMeasurement>> byKey = new LinkedHashMap<>();
-        for (LfMeasurement measurement : measurements) {
-            byKey.computeIfAbsent(DuplicateKey.of(measurement), key -> new ArrayList<>()).add(measurement);
-        }
-        List<LfMeasurement> resolved = new ArrayList<>(measurements.size());
-        for (Map.Entry<DuplicateKey, List<LfMeasurement>> entry : byKey.entrySet()) {
-            List<LfMeasurement> group = entry.getValue();
-            if (group.size() == 1) {
-                resolved.add(group.get(0));
-                continue;
+        return switch (parameters.getDuplicateMeasurementPolicy()) {
+            case KEEP_ALL -> measurements;
+            case MERGE_INVERSE_VARIANCE -> DuplicateKey.groupsOf(measurements).stream()
+                    .map(MeasurementAggregator::mergeByInverseVariance)
+                    .toList();
+            case THROW -> {
+                for (List<LfMeasurement> group : DuplicateKey.groupsOf(measurements)) {
+                    if (group.size() > 1) {
+                        LfMeasurement first = group.getFirst();
+                        throw new PowsyblException(group.size() + " measurements of " + first.type() + " at "
+                                + first.element().getId() + ": duplicate measurement policy is THROW");
+                    }
+                }
+                yield measurements;
             }
-            switch (parameters.getDuplicateMeasurementPolicy()) {
-                case KEEP_ALL -> resolved.addAll(group);
-                case MERGE_INVERSE_VARIANCE -> resolved.add(mergeByInverseVariance(group));
-                case THROW -> throw new PowsyblException(group.size() + " measurements of "
-                        + entry.getKey().type() + " at " + entry.getKey().element().getId()
-                        + ": duplicate measurement policy is " + parameters.getDuplicateMeasurementPolicy());
-            }
-        }
-        return resolved;
+        };
     }
 
     private static LfMeasurement mergeByInverseVariance(List<LfMeasurement> group) {
+        LfMeasurement first = group.getFirst();
+        if (group.size() == 1) {
+            return first;
+        }
         DeviceMeasurement combined = group.stream()
                 .map(m -> DeviceMeasurement.of(m.valuePu(), m.sigmaPu()))
                 .reduce(DeviceMeasurement::plus)
                 .orElseThrow();
-        LfMeasurement first = group.get(0);
         warnIfInconsistent(combined, first.type().toString(), first.element().getId());
         List<String> sourceMeasurementIds = group.stream()
                 .flatMap(m -> m.sourceMeasurementIds().stream())
@@ -599,8 +599,12 @@ public class MeasurementAggregator {
     /** Two measurements are duplicates when they share a type and an element. */
     private record DuplicateKey(AcEquationType type, LfElement element) {
 
-        private static DuplicateKey of(LfMeasurement measurement) {
-            return new DuplicateKey(measurement.type(), measurement.element());
+        /** The groups of duplicates, in the order in which their first measurement appears. */
+        private static Collection<List<LfMeasurement>> groupsOf(List<LfMeasurement> measurements) {
+            return measurements.stream()
+                    .collect(Collectors.groupingBy(m -> new DuplicateKey(m.type(), m.element()),
+                            LinkedHashMap::new, Collectors.toList()))
+                    .values();
         }
     }
 
