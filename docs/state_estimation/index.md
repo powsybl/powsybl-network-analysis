@@ -24,10 +24,11 @@ PowSyBl Core defines a
 [state estimation API](inv:powsyblcore:*:*#simulation/state_estimation/index). The API does not
 depend on a solver. It defines three operations that a provider implements,
 `analyseObservability`, `estimate` and `detectBadData`, and the parameters and results they use.
-`OpenStateEstimationProvider` is such a provider. It is registered under the name `OpenLoadFlow`:
+`OpenStateEstimationProvider` is such a provider. It is registered under the name
+`OpenStateEstimation`:
 
 ```java
-StateEstimationResult result = StateEstimation.find("OpenLoadFlow")
+StateEstimationResult result = StateEstimation.find("OpenStateEstimation")
         .estimate(network, new StateEstimationParameters());
 ```
 

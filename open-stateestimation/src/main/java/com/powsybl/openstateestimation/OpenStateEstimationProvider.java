@@ -22,7 +22,6 @@ import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.math.matrix.SparseMatrixFactory;
 import com.powsybl.na.commons.Markers;
 import com.powsybl.na.commons.PowsyblOpenLoadFlowVersion;
-import com.powsybl.na.commons.ProviderConstants;
 import com.powsybl.na.equations.dc.DcEquationSystemCreationParameters;
 import com.powsybl.na.network.LfNetwork;
 import com.powsybl.na.network.LfNetworkParameters;
@@ -72,6 +71,8 @@ import java.util.concurrent.TimeUnit;
 @AutoService(StateEstimationProvider.class)
 public class OpenStateEstimationProvider implements StateEstimationProvider {
 
+    public static final String NAME = "OpenStateEstimation";
+
     private static final Logger LOGGER = LoggerFactory.getLogger(OpenStateEstimationProvider.class);
 
     private final MatrixFactory matrixFactory;
@@ -86,7 +87,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
 
     @Override
     public String getName() {
-        return ProviderConstants.NAME;
+        return NAME;
     }
 
     @Override

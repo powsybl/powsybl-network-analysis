@@ -101,10 +101,10 @@ class OpenStateEstimationProviderTest {
     }
 
     @Test
-    void isFoundUnderTheNameOfTheLoadFlow() {
-        StateEstimation.Runner found = StateEstimation.find("OpenLoadFlow");
+    void isFoundUnderItsName() {
+        StateEstimation.Runner found = StateEstimation.find("OpenStateEstimation");
 
-        assertEquals("OpenLoadFlow", found.getName());
+        assertEquals("OpenStateEstimation", found.getName());
         assertFalse(found.getVersion().isEmpty());
     }
 
