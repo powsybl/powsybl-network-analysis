@@ -41,10 +41,6 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
         if (station.isRegulatingWithMode(RegulationMode.VOLTAGE)) {
             setVoltageControl(station.getRegulatingTargetV(), station.getTerminal(), station.getRegulatingTerminal(), parameters, report);
         }
-
-        if (station.isRegulatingWithMode(RegulationMode.REACTIVE_POWER_PER_ACTIVE_POWER)) {
-            setReactivePowerPerActivePowerControl(station.getVoltageRegulation().getSlope());
-        }
     }
 
     private LfVscConverterStationImpl(LfVscConverterStationImpl other, LfNetwork network) {
@@ -118,13 +114,8 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
 
     @Override
     public double getTargetQ() {
-        double targetQ;
-        if (generatorControlType == GeneratorControlType.REACTIVE_POWER_PER_ACTIVE_POWER) {
-            targetQ = getTargetP() * tanPhi;
-        } else {
-            targetQ = Networks.zeroIfNan(getStation().isRegulating() ? getStation().getRegulatingTargetQ() : getStation().getLocalTargetQ()) / PerUnit.SB;
-        }
-        return checkIfWithinReactiveLimits(targetQ);
+        // Check of reactive limits for targetQ of VSC is not supported (because minQ and maxQ can depend on AC emulation state which should be computed)
+        return Networks.zeroIfNan(getStation().isRegulating() ? getStation().getRegulatingTargetQ() : getStation().getLocalTargetQ()) / PerUnit.SB;
     }
 
     @Override
@@ -143,7 +134,10 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
         if (hvdc != null && hvdc.isAcEmulation() && !hvdc.isDisabled()) {
             LfHvdc.AcEmulationControl emulationControl = hvdc.getAcEmulationControl();
             emulationControl.computeAcEmulationActivePowerFlow();
-            return hvdc.getConverterStation1() == this ? -emulationControl.getComputedAcEmulationP1() : -emulationControl.getComputedAcEmulationP2();
+            double targetP = hvdc.getConverterStation1() == this ? -emulationControl.getComputedAcEmulationP1() : -emulationControl.getComputedAcEmulationP2();
+            if (!Double.isNaN(targetP)) { // if called before any computation (for example at network loading), targetP is NaN
+                return targetP;
+            }
         }
         return super.getTargetP();
     }
