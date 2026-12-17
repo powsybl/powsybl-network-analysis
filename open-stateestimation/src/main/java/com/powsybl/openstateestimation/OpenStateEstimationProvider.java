@@ -57,10 +57,9 @@ import java.util.concurrent.TimeUnit;
  * measurements attached to its equipment. Synchronous components connected through detailed DC
  * equipment are loaded as one {@code LfNetwork} and estimated together.
  *
- * <p>Of the three operations of the API, only {@link #estimate} is implemented. When the
- * measurements do not determine the state at every bus of a component, the whole component is
- * reported {@code UNOBSERVABLE}. Its observable islands are not estimated separately, so
- * {@link UnobservablePolicy#ESTIMATE_OBSERVABLE_ISLANDS} behaves as
+ * <p>When the measurements do not determine the state at every bus of a component, the whole
+ * component is reported {@code UNOBSERVABLE}. Its observable islands are not estimated separately,
+ * so {@link UnobservablePolicy#ESTIMATE_OBSERVABLE_ISLANDS} behaves as
  * {@link UnobservablePolicy#SKIP_COMPONENT}.</p>
  *
  * <p>The settings of the iteration are taken from the {@link OpenStateEstimationParameters}
