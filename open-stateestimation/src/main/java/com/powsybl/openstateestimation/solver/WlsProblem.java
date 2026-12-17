@@ -24,7 +24,7 @@ import java.util.Objects;
  * The weighted least squares problem that a {@link WlsSolver} works on: the measurement function
  * h(x), the value and the weight of each measurement, and the state variables that are unknowns.
  *
- * <p>h is held in an {@code EquationSystem} of the load flow, with one equation per measured
+ * <p>h is defined by an {@code EquationSystem} of the load flow, with one equation per measured
  * quantity. Two measurements of the same quantity have the same equation and the same row of H, but
  * each has its own residual.</p>
  *

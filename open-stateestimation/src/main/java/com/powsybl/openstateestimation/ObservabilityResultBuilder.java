@@ -35,16 +35,9 @@ import java.util.Set;
 
 /**
  * Collects the result of the observability analysis of each {@code LfNetwork} into one result of
- * the Core API, which identifies IIDM equipment:
- * <ul>
- *   <li>An island keeps its buses that exist in the IIDM network. Islands are numbered from 1 over
- *       all {@code LfNetwork}s.</li>
- *   <li>A branch is observable when the buses it is connected to are in the same observable island,
- *       and an injection when its bus is in an observable island.</li>
- *   <li>A measurement is redundant when it is not critical. The redundancy of a flow is given to its
- *       branch at the measured side, that of a bus injection to every device that the injection
- *       accounts for, and that of a voltage to every device and shunt compensator of the bus.</li>
- * </ul>
+ * the Core API, which identifies IIDM equipment. The section "Observability result" of the state
+ * estimation documentation describes how the islands, the observability and the redundancies are
+ * assigned to IIDM equipment.
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -199,6 +192,7 @@ final class ObservabilityResultBuilder {
         }
     }
 
+    /** Sets the redundancy of a flow that is measured at side 1 of its branch. The equipment side is null when the entry has no side. */
     private void setFlowRedundancyAtSide1(String equipmentId, Quantity quantity, ThreeSides measuredSide, ThreeSides equipmentSide, boolean redundant) {
         if (measuredSide == ThreeSides.ONE) {
             setRedundancy(equipmentId, quantity, equipmentSide, redundant);

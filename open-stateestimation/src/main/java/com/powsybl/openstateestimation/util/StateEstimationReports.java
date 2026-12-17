@@ -126,13 +126,7 @@ public final class StateEstimationReports {
                 .withUntypedValue(STATUS, status)
                 .withSeverity(TypedValue.WARN_SEVERITY)
                 .add();
-        if (!statusText.isEmpty()) {
-            islandNode.newReportNode()
-                    .withMessageTemplate("olf.stateEstimationStatusText")
-                    .withUntypedValue("statusText", statusText)
-                    .withSeverity(TypedValue.WARN_SEVERITY)
-                    .add();
-        }
+        reportStatusText(islandNode, statusText, TypedValue.WARN_SEVERITY);
     }
 
     public static ReportNode reportSynchronousComponent(ReportNode reportNode, int synchronousComponentNumber) {
@@ -153,7 +147,7 @@ public final class StateEstimationReports {
     }
 
     public static ReportNode reportStateEstimationCompletion(ReportNode reportNode, Status status, int iterationCount,
-                                                       double objectiveFunctionValue, String statusText) {
+                                                             double objectiveFunctionValue, String statusText) {
         boolean estimated = status == Status.ESTIMATED;
         TypedValue severity = estimated ? TypedValue.INFO_SEVERITY : TypedValue.ERROR_SEVERITY;
         ReportNodeAdder adder = reportNode.newReportNode()
@@ -166,13 +160,17 @@ public final class StateEstimationReports {
             adder.withUntypedValue(OBJECTIVE_FUNCTION_VALUE, objectiveFunctionValue);
         }
         ReportNode completionReportNode = adder.add();
+        reportStatusText(completionReportNode, statusText, severity);
+        return completionReportNode;
+    }
+
+    private static void reportStatusText(ReportNode reportNode, String statusText, TypedValue severity) {
         if (!statusText.isEmpty()) {
-            completionReportNode.newReportNode()
+            reportNode.newReportNode()
                     .withMessageTemplate("olf.stateEstimationStatusText")
                     .withUntypedValue("statusText", statusText)
                     .withSeverity(severity)
                     .add();
         }
-        return completionReportNode;
     }
 }

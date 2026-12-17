@@ -105,7 +105,7 @@ final class StateEstimationResultBuilder {
 
     /**
      * An {@code LfNetwork} holds several synchronous components when detailed DC equipment connects
-     * them. The {@code WlsResult} holds the status, the status text and the iteration count of each
+     * them. The {@code WlsResult} contains the status, the status text and the iteration count of each
      * of them. Each measurement belongs to one synchronous component, so each component also has
      * its own objective function value.
      */

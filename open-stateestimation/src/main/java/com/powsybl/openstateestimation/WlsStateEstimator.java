@@ -203,7 +203,7 @@ public class WlsStateEstimator {
 
     /**
      * The result of the observability analysis of the network, which is computed once and kept. It
-     * does not hold the critical measurements. Use
+     * does not contain the critical measurements. Use
      * {@link ObservabilityAnalysis#analyse(LfNetwork, List, boolean)} for those.
      */
     public LfObservabilityResult getObservability() {

@@ -261,7 +261,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
             ReportNode componentNode = severalComponents
                     ? StateEstimationReports.reportSynchronousComponent(reportNode, componentResult.synchronousComponentNumber())
                     : reportNode;
-            reportCompletion(componentNode, result, componentResult, componentResults.get(i).getObjectiveFunctionValue());
+            reportComponentCompletion(componentNode, result, componentResult, componentResults.get(i).getObjectiveFunctionValue());
         }
     }
 
@@ -269,8 +269,8 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
      * Writes the status of one synchronous component. With several observable islands, one line per
      * island that is not estimated replaces the status text, which gives the reason for one island only.
      */
-    private static void reportCompletion(ReportNode reportNode, WlsResult result, WlsResult.SynchronousComponentResult componentResult,
-                                         double objectiveFunctionValue) {
+    private static void reportComponentCompletion(ReportNode reportNode, WlsResult result, WlsResult.SynchronousComponentResult componentResult,
+                                                  double objectiveFunctionValue) {
         List<WlsResult.IslandResult> islandResults = result.getIslandResults().stream()
                 .filter(islandResult -> islandResult.synchronousComponentNumber() == componentResult.synchronousComponentNumber())
                 .toList();

@@ -378,7 +378,7 @@ follows:
 - A bus injection: to every device of the bus that the injection accounts for. The analysis knows
   only the sum of the powers of these devices.
 - A voltage measurement: to every device and shunt compensator of the bus. The IIDM observability
-  extensions hold a voltage quality on injections only, and the result follows them.
+  extensions have a voltage quality only on injections, and the result follows them.
 
 A quantity has no entry in these cases:
 
