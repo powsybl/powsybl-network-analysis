@@ -7,11 +7,15 @@
  */
 package com.powsybl.openstateestimation.solver;
 
+import com.powsybl.commons.report.ReportNode;
 import com.powsybl.math.matrix.Matrix;
 import com.powsybl.math.matrix.MatrixException;
 import com.powsybl.na.equations.JacobianMatrix;
 import com.powsybl.na.equations.ac.AcEquationType;
 import com.powsybl.na.equations.ac.AcVariableType;
+import com.powsybl.openstateestimation.util.StateEstimationReports;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Objects;
 
@@ -25,6 +29,8 @@ import java.util.Objects;
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
 public class GaussNewton implements WlsSolver {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(GaussNewton.class);
 
     /**
      * An iteration is worse than the previous one when the objective grows by more than this
@@ -60,7 +66,8 @@ public class GaussNewton implements WlsSolver {
     }
 
     @Override
-    public WlsSolverResult run() {
+    public WlsSolverResult run(ReportNode reportNode) {
+        Objects.requireNonNull(reportNode);
         int iteration = 0; // the number of state updates applied so far
         double previousObjective = Double.NaN;
         int consecutiveGrowth = 0;
@@ -98,19 +105,27 @@ public class GaussNewton implements WlsSolver {
             }
 
             double maxIncrement = 0;
-            for (double dx : increment) {
-                maxIncrement = Math.max(maxIncrement, Math.abs(dx));
+            int largest = 0;
+            for (int i = 0; i < increment.length; i++) {
+                double change = Math.abs(increment[i]);
+                if (change > maxIncrement) {
+                    largest = i;
+                }
+                // Math.max returns NaN when the change is NaN, and the test below relies on it
+                maxIncrement = Math.max(maxIncrement, change);
             }
             if (!Double.isFinite(maxIncrement)) {
                 return failed("The state update is not a finite number, so the iteration cannot continue", iteration);
             }
+            double stepSize = 1;
             if (maxIncrement > parameters.maxStep()) {
                 // every component is scaled by the same factor, so the direction of the step is kept
-                double scale = parameters.maxStep() / maxIncrement;
+                stepSize = parameters.maxStep() / maxIncrement;
                 for (int i = 0; i < increment.length; i++) {
-                    increment[i] *= scale;
+                    increment[i] *= stepSize;
                 }
             }
+            reportAndLogIteration(reportNode, iteration + 1, objective, maxIncrement, problem.getUnknown(largest), stepSize);
             problem.addToState(increment);
             iteration++;
 
@@ -119,6 +134,21 @@ public class GaussNewton implements WlsSolver {
             }
         }
         return new WlsSolverResult(WlsSolverStatus.MAX_ITERATION_REACHED, "", iteration);
+    }
+
+    /**
+     * The objective is the weighted sum of squared residuals at the state the iteration started from.
+     * The largest increment is the one the iteration computed, before the step size is applied.
+     */
+    private void reportAndLogIteration(ReportNode reportNode, int iteration, double objective, double maxIncrement,
+                                       WlsProblem.Unknown largest, double stepSize) {
+        LOGGER.debug("Iteration {}: objective function value={}, largest state change={} ({} of bus {}), step size={}",
+                iteration, objective, maxIncrement, largest.type(), largest.bus().getId(), stepSize);
+        ReportNode iterationReportNode = StateEstimationReports.reportIteration(reportNode, iteration, objective,
+                maxIncrement, largest.type().name(), largest.bus().getId());
+        if (stepSize < 1) {
+            StateEstimationReports.reportStepSize(iterationReportNode, stepSize, parameters.maxStep());
+        }
     }
 
     private static WlsSolverResult failed(String statusText, int iteration) {

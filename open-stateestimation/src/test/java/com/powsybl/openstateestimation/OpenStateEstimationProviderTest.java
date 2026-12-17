@@ -32,6 +32,7 @@ import com.powsybl.math.matrix.DenseMatrixFactory;
 import com.powsybl.na.test.LoadFlowAssert;
 import com.powsybl.na.test.networks.AcDcNetworkFactory;
 import com.powsybl.na.test.networks.HvdcNetworkFactory;
+import com.powsybl.na.test.networks.StateEstimationNetworkFactory;
 import com.powsybl.na.test.networks.T3wtFactory;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.stateestimation.ObservabilityResult;
@@ -46,12 +47,12 @@ import com.powsybl.stateestimation.StateEstimationProvider;
 import com.powsybl.stateestimation.StateEstimationResult;
 import com.powsybl.stateestimation.StateEstimationResult.ComponentResult;
 import com.powsybl.stateestimation.StateEstimationRunParameters;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionException;
@@ -82,21 +83,8 @@ class OpenStateEstimationProviderTest {
 
     private final StateEstimation.Runner runner = new StateEstimation.Runner(provider);
 
-    private Network network;
-
-    @BeforeEach
-    void setUp() {
-        network = solvedAndMetered(IeeeCdfNetworkFactory.create14());
-    }
-
-    private static Network solvedAndMetered(Network network) {
-        TestMeasurements.addFromLoadFlow(network);
-        return network;
-    }
-
     private static Measurement measurement(Network network, String equipmentId, String measurementId) {
-        Measurements<?> measurements = (Measurements<?>) network.getIdentifiable(equipmentId).getExtensionByName(Measurements.NAME);
-        return measurements.getMeasurement(measurementId);
+        return TestMeasurements.measurementsOf(network.getConnectable(equipmentId)).getMeasurement(measurementId);
     }
 
     private static Optional<StateEstimationResult.MeasurementResult> measurementResult(StateEstimationResult result, String measurementId) {
@@ -112,15 +100,16 @@ class OpenStateEstimationProviderTest {
     }
 
     @Test
-    void isFoundUnderTheNameOfTheLoadFlow() {
-        StateEstimation.Runner found = StateEstimation.find("OpenLoadFlow");
+    void isFoundUnderItsName() {
+        StateEstimation.Runner found = StateEstimation.find("OpenStateEstimation");
 
-        assertEquals("OpenLoadFlow", found.getName());
+        assertEquals("OpenStateEstimation", found.getName());
         assertFalse(found.getVersion().isEmpty());
     }
 
     @Test
     void recoversTheStateTheLoadFlowLeftInTheNetwork() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         StateEstimationResult result = runner.estimate(network, new StateEstimationParameters());
 
         assertEquals(StateEstimationResult.Status.FULLY_ESTIMATED, result.getStatus());
@@ -149,6 +138,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsTheFlowsAndCurrentsAtBothEndsOfEveryBranch() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         StateEstimationResult result = runner.estimate(network, new StateEstimationParameters());
 
         assertEquals(network.getBranchCount(), result.getBranchResults().size());
@@ -165,6 +155,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsAShuntFromItsVoltageAndADeviceThatIsAloneAtItsBus() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         StateEstimationResult result = runner.estimate(network, new StateEstimationParameters());
 
         for (ShuntCompensator shunt : network.getShuntCompensators()) {
@@ -183,6 +174,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsEveryMeterAgainstTheEstimateInTheConventionOfTheMeter() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         StateEstimationResult result = runner.estimate(network, new StateEstimationParameters());
 
         StateEstimationResult.MeasurementResult load = measurementResult(result, "B4-L_P").orElseThrow();
@@ -198,6 +190,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void flagsAMeterThatReadsFarFromTheEstimate() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         Measurement meter = measurement(network, "B4-L", "B4-L_P");
         meter.setValue(meter.getValue() + 20 * TestMeasurements.POWER_STANDARD_DEVIATION);
 
@@ -214,6 +207,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void writesTheEstimateIntoTheNetworkWhenAsked() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         double v = network.getBusView().getBus("VL4_0").getV();
         double p = network.getLine("L1-2-1").getTerminal1().getP();
         network.getBusView().getBuses().forEach(bus -> bus.setV(Double.NaN).setAngle(Double.NaN));
@@ -229,6 +223,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void startsFromTheVoltagesOfTheNetworkOrFromADcLoadFlow() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         StateEstimationResult fromPrevious = runner.estimate(network,
                 new StateEstimationParameters().setVoltageInitMode(VoltageInitMode.PREVIOUS_VALUES));
         StateEstimationResult fromDc = runner.estimate(network,
@@ -242,7 +237,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsAThreeWindingsTransformerByItsLegsAndLeavesItsStarBusOut() {
-        Network twtNetwork = solvedAndMetered(T3wtFactory.create());
+        Network twtNetwork = TestMeasurements.addFromLoadFlow(T3wtFactory.create());
 
         StateEstimationResult result = runner.estimate(twtNetwork, new StateEstimationParameters());
 
@@ -262,7 +257,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsABoundaryLineAsABranchWithTheNetworkAtSide1() {
-        Network boundaryNetwork = solvedAndMetered(BoundaryLineNetworkFactory.create());
+        Network boundaryNetwork = TestMeasurements.addFromLoadFlow(BoundaryLineNetworkFactory.create());
         BoundaryLine boundaryLine = boundaryNetwork.getBoundaryLines().iterator().next();
 
         StateEstimationResult result = runner.estimate(boundaryNetwork, new StateEstimationParameters());
@@ -279,7 +274,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsEachSideOfADcLinkAsAComponentOfItsOwn() {
-        Network hvdcNetwork = solvedAndMetered(HvdcNetworkFactory.createVsc());
+        Network hvdcNetwork = TestMeasurements.addFromLoadFlow(HvdcNetworkFactory.createVsc());
 
         StateEstimationResult result = runner.estimate(hvdcNetwork, new StateEstimationParameters());
 
@@ -309,8 +304,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void appliesTheUnobservablePolicyToANetworkThatIsNotFullyObservable() {
-        Network notFullyObservable = IeeeCdfNetworkFactory.create14();
-        TestMeasurements.addFromLoadFlow(notFullyObservable);
+        Network notFullyObservable = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         String referenceBusId = runner.estimate(notFullyObservable, new StateEstimationParameters())
                 .getComponentResults().get(0).getReferenceBusIds().get(0);
         keepOnlyTheMeasurementsAt(notFullyObservable, referenceBusId);
@@ -390,9 +384,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void estimatesANetworkHoldingABranchWithoutImpedance() {
-        Network coupled = IeeeCdfNetworkFactory.create14();
-        coupled.getLine("L1-2-1").setR(0).setX(0).setG1(0).setB1(0).setG2(0).setB2(0);
-        TestMeasurements.addFromLoadFlow(coupled);
+        Network coupled = TestMeasurements.addFromLoadFlow(StateEstimationNetworkFactory.createIeee14WithLineWithoutImpedance());
 
         StateEstimationResult result = runner.estimate(coupled, new StateEstimationParameters());
 
@@ -421,6 +413,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void usesTheSolverSettingsOfItsParametersExtension() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         StateEstimationParameters parameters = new StateEstimationParameters();
         OpenStateEstimationParameters.create(parameters).setMaxIterations(1);
 
@@ -432,6 +425,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void writesTheAggregationSummaryAndTheOutcomeToTheReportNode() throws IOException {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         measurement(network, "B2-L", "B2-L_P").setValid(false);
         ReportNode reportNode = ReportNode.newRootReportNode()
                 .withResourceBundles(StateEstimationReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
@@ -459,8 +453,54 @@ class OpenStateEstimationProviderTest {
                             2 zero injection pseudo-measurement(s) added
                          14 of 14 bus(es) observable, in 1 observable island(s). 0 branch(es) unobservable
                          Voltage initialization with method Uniform Values
-                         State estimation completed successfully (status=ESTIMATED, iterationCount=4)
+                         Iteration 1: objective function value=676464.028756, largest state change=0.303658 (BUS_PHI of bus VL14_0)
+                         Iteration 2: objective function value=6432.413963, largest state change=0.023823 (BUS_PHI of bus VL14_0)
+                         Iteration 3: objective function value=0.090516, largest state change=0.000103 (BUS_V of bus VL6_0)
+                         Iteration 4: objective function value=0.000102, largest state change=0 (BUS_PHI of bus VL14_0)
+                         State estimation completed successfully (status=ESTIMATED, iterationCount=4, objectiveFunctionValue=0.000102)
                 """, reportNode);
+    }
+
+    @Test
+    void writesTheStepSizeToTheReportNodeWhenAStepIsAboveTheMaximumStep() throws IOException {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(StateEstimationReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        StateEstimationParameters parameters = new StateEstimationParameters();
+        // from a flat start the first iteration changes an angle by 0.3 rad
+        OpenStateEstimationParameters.create(parameters).setMaxStep(0.2);
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters()
+                .setParameters(parameters)
+                .setReportNode(reportNode);
+
+        runner.estimate(network, network.getVariantManager().getWorkingVariantId(), runParameters);
+
+        String report = LoadFlowAssert.reportToString(reportNode);
+        assertTrue(report.contains("""
+                         + Iteration 1: objective function value=677133.808756, largest state change=0.304913 (BUS_PHI of bus VL14_0)
+                            Step size: 0.655926 (largest state change above the maximum step 0.2)
+                """), report);
+        assertTrue(report.contains("State estimation completed successfully"), report);
+    }
+
+    @Test
+    void writesTheReportInFrench() throws IOException {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withLocale(Locale.FRANCE)
+                .withResourceBundles(StateEstimationReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        StateEstimationRunParameters runParameters = new StateEstimationRunParameters().setReportNode(reportNode);
+
+        runner.estimate(network, network.getVariantManager().getWorkingVariantId(), runParameters);
+
+        String report = LoadFlowAssert.reportToString(reportNode);
+        assertTrue(report.contains("Estimation d'état sur le réseau 'ieee14cdf'"), report);
+        assertTrue(report.contains("Itération 1 : valeur de la fonction objectif="), report);
+        assertTrue(report.contains("Estimation d'état terminée avec succès (status=ESTIMATED, iterationCount=4"), report);
     }
 
     @Test
@@ -518,6 +558,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsAnEmptyResultWhenTheIslandWithTheMostBusesIsNotEstimated() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         splitAndGiveBus8AnUnrealisticVoltage(network);
         StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
 
@@ -531,6 +572,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void appliesTheRealisticVoltageRangeOfTheParameters() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         splitAndGiveBus8AnUnrealisticVoltage(network);
         StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
         OpenStateEstimationParameters.create(parameters).setMinRealisticVoltage(0.2);
@@ -543,6 +585,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void writesAnIslandThatIsNotEstimatedToTheReportNodeOfAnEstimatedRun() throws IOException {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         splitAtTheTransformers(network);
         // this value makes the iteration on the island of 5 buses overflow
         measurement(network, "L1-2-1", "L1-2-1_P1").setValue(1e300);
@@ -568,7 +611,11 @@ class OpenStateEstimationProviderTest {
                             4 IIDM measurement(s) summed with another one into a bus injection
                          14 of 14 bus(es) observable, in 2 observable island(s). 3 branch(es) unobservable
                          Voltage initialization with method Uniform Values
-                         + State estimation completed successfully (status=ESTIMATED, iterationCount=4)
+                         Iteration 1: objective function value=19150.70753, largest state change=0.092381 (BUS_V of bus VL8_0)
+                         Iteration 2: objective function value=177.571992, largest state change=0.003379 (BUS_PHI of bus VL14_0)
+                         Iteration 3: objective function value=0.000087, largest state change=0.000002 (BUS_V of bus VL8_0)
+                         Iteration 4: objective function value=0, largest state change=0 (BUS_V of bus VL8_0)
+                         + State estimation completed successfully (status=ESTIMATED, iterationCount=4, objectiveFunctionValue=0)
                             + Observable island 1 with 5 bus(es) is not estimated (status=FAILED)
                                The weighted sum of squared residuals is not a finite number, so the iteration cannot continue
                 """, reportNode);
@@ -576,6 +623,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void writesAFailedRunWithTheIslandThatIsNotEstimatedToTheReportNode() throws IOException {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         splitAndGiveBus8AnUnrealisticVoltage(network);
         ReportNode reportNode = newReportNode();
         StateEstimationRunParameters runParameters = new StateEstimationRunParameters()
@@ -599,6 +647,19 @@ class OpenStateEstimationProviderTest {
                             4 IIDM measurement(s) summed with another one into a bus injection
                          14 of 14 bus(es) observable, in 2 observable island(s). 3 branch(es) unobservable
                          Voltage initialization with method Uniform Values
+                         Iteration 1: objective function value=595600.038783, largest state change=0.238062 (BUS_PHI of bus VL3_0)
+                         Iteration 2: objective function value=4577.58761, largest state change=0.016046 (BUS_PHI of bus VL3_0)
+                         Iteration 3: objective function value=0.433834, largest state change=0.000233 (BUS_V of bus VL3_0)
+                         Iteration 4: objective function value=0.0001, largest state change=0 (BUS_PHI of bus VL3_0)
+                         + Iteration 1: objective function value=2575325.749659, largest state change=1.347363 (BUS_V of bus VL8_0)
+                            Step size: 0.259767 (largest state change above the maximum step 0.35)
+                         + Iteration 2: objective function value=1395230.011167, largest state change=0.958792 (BUS_V of bus VL8_0)
+                            Step size: 0.365043 (largest state change above the maximum step 0.35)
+                         + Iteration 3: objective function value=552104.326666, largest state change=0.582484 (BUS_V of bus VL8_0)
+                            Step size: 0.600875 (largest state change above the maximum step 0.35)
+                         Iteration 4: objective function value=83688.636114, largest state change=0.218471 (BUS_V of bus VL8_0)
+                         Iteration 5: objective function value=9.081865, largest state change=0.00246 (BUS_V of bus VL8_0)
+                         Iteration 6: objective function value=0, largest state change=0 (BUS_V of bus VL8_0)
                          + State estimation completed with error (status=FAILED, iterationCount=6)
                             + Observable island 2 with 9 bus(es) is not estimated (status=FAILED)
                                The iteration converged to a state with 1 voltage magnitude outside the realistic range from 0.5 to 2.0 per unit: VL8_0 (0.266)
@@ -607,6 +668,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void writesTheObservabilityToTheReportNodeBeforeItThrowsUnderTheThrowPolicy() throws IOException {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         keepOnlyTheMeasurementsAt(network, "VL1_0");
         // without a voltage measurement, this flow makes no bus observable
         measurement(network, "L9-10-1", "L9-10-1_P1").setValid(true);
@@ -640,6 +702,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void saysWhichParametersItRefuses() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         StateEstimationParameters parameters = new StateEstimationParameters();
         StateEstimationRunParameters runParameters = new StateEstimationRunParameters().setParameters(parameters);
         assertTrue(runner.checkParameters(runParameters), "it runs with the defaults");
@@ -734,6 +797,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void classifiesANetworkWithAllMeasurementsAsObservableAndEveryMeasurementAsRedundant() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         ObservabilityResult result = analyseObservability(network, new StateEstimationParameters());
 
         assertEquals(ObservabilityResult.Status.COMPLETED, result.getStatus());
@@ -757,6 +821,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void findsTheCriticalMeasurements() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         // after this, the flows at the other end of its line are the only measurements that depend on the state of bus 8
         invalidateMeasurements(network.getGenerator("B8-G"));
         for (String measurementId : List.of("L7-8-1_P2", "L7-8-1_Q2", "L7-8-1_V2")) {
@@ -779,6 +844,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsTheIslandsOfANetworkThatIsNotFullyObservable() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         String measuredBusId = network.getGenerator("B1-G").getTerminal().getBusView().getBus().getId();
         keepOnlyTheMeasurementsAt(network, measuredBusId);
         StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
@@ -803,6 +869,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsTheBranchesBetweenTwoObservableIslandsAsUnobservable() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         splitAtTheTransformers(network);
         StateEstimationParameters parameters = new StateEstimationParameters().setZeroInjectionMode(ZeroInjectionMode.IGNORED);
 
@@ -819,7 +886,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsAThreeWindingsTransformerAsOneElementWithARedundancyPerLeg() {
-        Network twtNetwork = solvedAndMetered(T3wtFactory.create());
+        Network twtNetwork = TestMeasurements.addFromLoadFlow(T3wtFactory.create());
         ThreeWindingsTransformer transformer = twtNetwork.getThreeWindingsTransformers().iterator().next();
 
         ObservabilityResult result = analyseObservability(twtNetwork, new StateEstimationParameters());
@@ -837,7 +904,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsABoundaryLineAsAnInjectionWithoutSide() {
-        Network boundaryNetwork = solvedAndMetered(BoundaryLineNetworkFactory.create());
+        Network boundaryNetwork = TestMeasurements.addFromLoadFlow(BoundaryLineNetworkFactory.create());
         BoundaryLine boundaryLine = boundaryNetwork.getBoundaryLines().iterator().next();
 
         ObservabilityResult result = analyseObservability(boundaryNetwork, new StateEstimationParameters());
@@ -852,7 +919,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void numbersTheIslandsOverAllComponents() {
-        Network hvdcNetwork = solvedAndMetered(HvdcNetworkFactory.createVsc());
+        Network hvdcNetwork = TestMeasurements.addFromLoadFlow(HvdcNetworkFactory.createVsc());
 
         ObservabilityResult result = analyseObservability(hvdcNetwork, new StateEstimationParameters());
 
@@ -863,7 +930,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void returnsATieLineAsABranchAndGivesItsBoundaryLinesNoEntry() {
-        Network tieLineNetwork = solvedAndMetered(EurostagTutorialExample1Factory.createWithTieLine());
+        Network tieLineNetwork = TestMeasurements.addFromLoadFlow(EurostagTutorialExample1Factory.createWithTieLine());
 
         ObservabilityResult result = analyseObservability(tieLineNetwork, new StateEstimationParameters());
 
@@ -877,6 +944,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void writesTheResultOfAnObservabilityAnalysisToTheReportNode() throws IOException {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         splitAtTheTransformers(network);
         ReportNode reportNode = newReportNode();
         StateEstimationRunParameters runParameters = new StateEstimationRunParameters()
@@ -904,6 +972,7 @@ class OpenStateEstimationProviderTest {
 
     @Test
     void throwsForTheOperationThatIsNotImplemented() {
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         StateEstimationResult result = runner.estimate(network, new StateEstimationParameters());
 
         assertThrows(UnsupportedOperationException.class,

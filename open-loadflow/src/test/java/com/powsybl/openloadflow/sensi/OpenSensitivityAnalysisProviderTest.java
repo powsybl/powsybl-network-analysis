@@ -9,9 +9,9 @@ package com.powsybl.openloadflow.sensi;
 
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.na.commons.PowsyblOpenLoadFlowVersion;
-import com.powsybl.na.commons.ProviderConstants;
 import com.powsybl.na.test.CommonTestConfig;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
+import com.powsybl.openloadflow.util.ProviderConstants;
 import com.powsybl.sensitivity.SensitivityAnalysisParameters;
 import com.powsybl.sensitivity.json.JsonSensitivityAnalysisParameters;
 import org.junit.jupiter.api.Test;

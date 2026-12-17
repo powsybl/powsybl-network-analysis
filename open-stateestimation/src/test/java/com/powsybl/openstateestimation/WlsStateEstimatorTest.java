@@ -17,12 +17,8 @@ import com.powsybl.iidm.network.Generator;
 import com.powsybl.iidm.network.Line;
 import com.powsybl.iidm.network.Load;
 import com.powsybl.iidm.network.Network;
-import com.powsybl.iidm.network.ShuntCompensator;
-import com.powsybl.iidm.network.ShuntCompensatorNonLinearModel;
 import com.powsybl.iidm.network.Terminal;
-import com.powsybl.iidm.network.TopologyKind;
 import com.powsybl.iidm.network.TwoSides;
-import com.powsybl.iidm.network.VoltageLevel;
 import com.powsybl.loadflow.LoadFlow;
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.loadflow.LoadFlowResult;
@@ -47,7 +43,7 @@ import com.powsybl.na.network.impl.Networks;
 import com.powsybl.na.network.util.PreviousValueVoltageInitializer;
 import com.powsybl.na.network.util.UniformValueVoltageInitializer;
 import com.powsybl.na.network.util.VoltageInitializer;
-import com.powsybl.na.test.networks.ShuntNetworkFactory;
+import com.powsybl.na.test.networks.StateEstimationNetworkFactory;
 import com.powsybl.openloadflow.OpenLoadFlowProvider;
 import com.powsybl.openloadflow.dc.DcValueVoltageInitializer;
 import com.powsybl.openstateestimation.solver.GainFactorization;
@@ -62,7 +58,6 @@ import com.powsybl.openstateestimation.solver.WlsSolverStatus;
 import com.powsybl.stateestimation.ObservabilityResult.IslandStatus;
 import com.powsybl.stateestimation.StateEstimationParameters.UnobservablePolicy;
 import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -99,17 +94,15 @@ class WlsStateEstimatorTest {
 
     private double[] trueAngle;
 
-    @BeforeEach
-    void setUp() {
-        solveAndLoad(IeeeCdfNetworkFactory.create14());
-    }
-
-    /** Makes the load-flow state of this network the one the meter sets of this class read. */
-    private void solveAndLoad(Network network) {
+    /**
+     * Solves this network with a load flow and loads it. The measurement sets of this class take their
+     * values from that state.
+     */
+    private void solveAndLoad(Network networkToSolve) {
         LoadFlow.Runner runner = new LoadFlow.Runner(new OpenLoadFlowProvider(new DenseMatrixFactory()));
-        LoadFlowResult result = runner.run(network, new LoadFlowParameters());
+        LoadFlowResult result = runner.run(networkToSolve, new LoadFlowParameters());
         assertTrue(result.isFullyConverged(), "the reference load flow must converge");
-        this.network = network;
+        network = networkToSolve;
 
         lfNetwork = Networks.load(network, new FirstSlackBusSelector()).get(0);
         int busCount = lfNetwork.getBuses().size();
@@ -123,11 +116,10 @@ class WlsStateEstimatorTest {
 
     @Test
     void recoversTheLoadFlowStateFromAFlatStart() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
-        WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
-        estimator.init(new UniformValueVoltageInitializer());
-        WlsResult result = estimator.estimate();
+        WlsResult result = estimateFromFlat(measurements);
 
         assertEquals(Status.ESTIMATED, result.getStatus(), "the estimate must converge from a flat start");
         assertTrue(result.getIterationCount() <= 6,
@@ -146,11 +138,10 @@ class WlsStateEstimatorTest {
 
     @Test
     void derivesTheBranchFlowsTheEstimatedStateImplies() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
-        WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
-        estimator.init(new UniformValueVoltageInitializer());
-        WlsResult result = estimator.estimate();
+        WlsResult result = estimateFromFlat(measurements);
 
         long connectedBranches = lfNetwork.getBranches().stream()
                 .filter(b -> b.getBus1() != null && b.getBus2() != null)
@@ -167,6 +158,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void derivesTheBranchCurrentsTheEstimatedStateImplies() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsResult result = estimateFromFlat(withNoiseFreeValues(describeRedundantMeterSet()));
 
         for (WlsResult.BranchResult branchResult : result.getBranchResults()) {
@@ -179,6 +171,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void derivesTheBusInjectionsTheEstimatedStateImplies() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsResult result = estimateFromFlat(withNoiseFreeValues(describeRedundantMeterSet()));
 
         double total = 0;
@@ -202,7 +195,33 @@ class WlsStateEstimatorTest {
     }
 
     @Test
+    void evaluatesTheResultsOfASecondRunAtTheStateOfThatRun() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
+        List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
+        WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
+        estimator.init(new UniformValueVoltageInitializer());
+        // with a tolerance of 1 per unit, the first run ends ESTIMATED after one iteration
+        WlsResult stopped = estimator.estimate(new WlsParameters(30, 1));
+        // the second run continues from the state that the first run ended on
+        WlsResult result = estimator.estimate();
+
+        assertEquals(Status.ESTIMATED, result.getStatus());
+        assertNotEquals(stopped.getBranchResults().get(0).p1(), result.getBranchResults().get(0).p1(), 1e-3,
+                "one iteration from a flat start is not at the estimate yet");
+        WlsResult expected = estimateFromFlat(measurements);
+        for (int i = 0; i < expected.getBranchResults().size(); i++) {
+            assertEquals(expected.getBranchResults().get(i).p1(), result.getBranchResults().get(i).p1(), 1e-6);
+            assertEquals(expected.getBranchResults().get(i).i2(), result.getBranchResults().get(i).i2(), 1e-6);
+        }
+        for (int i = 0; i < expected.getBusResults().size(); i++) {
+            assertEquals(expected.getBusResults().get(i).p(), result.getBusResults().get(i).p(), 1e-6);
+            assertEquals(expected.getBusResults().get(i).q(), result.getBusResults().get(i).q(), 1e-6);
+        }
+    }
+
+    @Test
     void leavesAnInjectionUnknownNextToABusNoMeasurementReaches() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         // only the flows of one branch are read, so its two buses are all the measurements determine
         LfBranch branch = branchAtTheReferenceBus();
         List<LfMeasurement> described = new ArrayList<>();
@@ -224,11 +243,10 @@ class WlsStateEstimatorTest {
 
     @Test
     void returnsTheAngleReferenceAndTheObjectiveItMinimized() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
-        WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
-        estimator.init(new UniformValueVoltageInitializer());
-        WlsResult result = estimator.estimate();
+        WlsResult result = estimateFromFlat(measurements);
 
         assertEquals(Status.ESTIMATED, result.getStatus());
         assertEquals(lfNetwork.getBuses().stream().filter(LfBus::isReference).count(),
@@ -250,6 +268,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void leavesTheStateUntouchedWhenStartedAtTheAnswer() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
@@ -262,6 +281,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void weighsAPreciseMeterMoreThanACrudeOne() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBus bus = lfNetwork.getBuses().get(1);
         // two measurements of the same voltage disagreeing by 0.1 pu, the second ten times
         // more precise: the estimate must land near the second
@@ -269,9 +289,7 @@ class WlsStateEstimatorTest {
         measurements.add(LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, trueV[bus.getNum()] - 0.05, 0.1));
         measurements.add(LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, trueV[bus.getNum()] + 0.05, 0.01));
 
-        WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
-        estimator.init(new UniformValueVoltageInitializer());
-        WlsResult result = estimator.estimate();
+        WlsResult result = estimateFromFlat(measurements);
 
         assertEquals(Status.ESTIMATED, result.getStatus());
         assertTrue(busResult(result, bus.getId()).v() > trueV[bus.getNum()] * bus.getNominalV(),
@@ -280,6 +298,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void refusesAMeasurementOfSomethingNoMeterReads() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBus bus = lfNetwork.getBuses().get(0);
         LfBranch branch = lfNetwork.getBranches().get(0);
 
@@ -293,6 +312,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void refusesAMeasurementThatIsNotAFiniteNumber() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBus bus = lfNetwork.getBuses().get(0);
 
         assertThrows(IllegalArgumentException.class,
@@ -309,17 +329,9 @@ class WlsStateEstimatorTest {
 
     @Test
     void countsBothShuntContributionsInABusInjection() {
-        Network network = ShuntNetworkFactory.create();
-        ShuntCompensator shunt = network.getShuntCompensator("SHUNT");
-        shunt.setSectionCount(1);
         // a lossy shunt, so the active contribution G*V^2 is separable from zero
-        ((ShuntCompensatorNonLinearModel) shunt.getModel()).getAllSections().getFirst().setG(1e-5);
-
-        LoadFlow.Runner runner = new LoadFlow.Runner(new OpenLoadFlowProvider(new DenseMatrixFactory()));
-        assertTrue(runner.run(network, new LoadFlowParameters()).isFullyConverged());
-
-        LfNetwork lf = Networks.load(network, new FirstSlackBusSelector()).get(0);
-        LfBus shuntBus = lf.getBuses().stream()
+        solveAndLoad(StateEstimationNetworkFactory.createShuntWithLossySection());
+        LfBus shuntBus = lfNetwork.getBuses().stream()
                 .filter(b -> b.getShunt().isPresent() || b.getControllerShunt().isPresent() || b.getSvcShunt().isPresent())
                 .findFirst()
                 .orElseThrow();
@@ -329,7 +341,7 @@ class WlsStateEstimatorTest {
         List<LfMeasurement> injections = List.of(
                 LfMeasurement.of(AcEquationType.BUS_TARGET_P, shuntBus, 0, 0.01),
                 LfMeasurement.of(AcEquationType.BUS_TARGET_Q, shuntBus, 0, 0.01));
-        WlsStateEstimator probe = new WlsStateEstimator(lf, injections);
+        WlsStateEstimator probe = new WlsStateEstimator(lfNetwork, injections);
         probe.init(new PreviousValueVoltageInitializer());
         double[] predicted = probe.evaluate();
 
@@ -380,6 +392,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void returnsOneResidualPerMeasurementInTheUnitsIidmUses() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
@@ -402,6 +415,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void countsTheMeasurementsInExcessOfTheUnknowns() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
@@ -413,6 +427,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void addsTheWeightedResidualsUpIntoTheObjectiveFunction() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = moveOneMeasurement(
                 withNoiseFreeValues(describeRedundantMeterSet()), 1, 20);
 
@@ -429,6 +444,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void returnsTheObjectiveTheSolverComputesAtTheFinalState() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsProblem[] problem = new WlsProblem[1];
         GaussNewtonFactory gaussNewton = new GaussNewtonFactory();
         WlsSolverFactory remembering = new WlsSolverFactory() {
@@ -462,6 +478,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void makesABadMeasurementStandOutInTheNormalizedResiduals() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         int corrupted = 1; // the active injection at the first bus
         List<LfMeasurement> clean = withNoiseFreeValues(describeRedundantMeterSet());
         assertEquals(AcEquationType.BUS_TARGET_P, clean.get(corrupted).type());
@@ -485,6 +502,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void keepsEveryRedundancyBetweenNothingAndTheWholeMeasurement() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
@@ -498,6 +516,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void leavesNoTestableResidualWhenEveryMeasurementIsCritical() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeMinimalMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
@@ -516,6 +535,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void solvesSparselyUnlessAskedForDenseMatrices() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsStateEstimator sparse = new WlsStateEstimator(lfNetwork, measurements);
@@ -543,6 +563,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void returnsBusAccuraciesThatMatchTheInverseOfTheGainMatrix() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork,
                 withNoiseFreeValues(describeRedundantMeterSet()));
         estimator.init(new UniformValueVoltageInitializer());
@@ -583,6 +604,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void returnsHowTightlyTheMetersPinEachBusDown() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
@@ -598,7 +620,11 @@ class WlsStateEstimatorTest {
     }
 
     private WlsResult estimateFromFlat(List<LfMeasurement> measurements) {
-        WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
+        return estimateFromFlat(lfNetwork, measurements);
+    }
+
+    private static WlsResult estimateFromFlat(LfNetwork networkToEstimate, List<LfMeasurement> measurements) {
+        WlsStateEstimator estimator = new WlsStateEstimator(networkToEstimate, measurements);
         estimator.init(new UniformValueVoltageInitializer());
         return estimator.estimate();
     }
@@ -651,6 +677,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void estimatesFromCurrentMeasurementsAlongsidePowerOnes() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(withCurrentMeasurements(describeRedundantMeterSet()));
 
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
@@ -671,6 +698,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void leavesCurrentMeasurementsOutOfTheFirstIterationFromAFlatStart() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(withCurrentMeasurements(describeRedundantMeterSet()));
 
         WlsResult result = estimateFromFlat(measurements);
@@ -683,6 +711,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void aCurrentMeasurementHasNoDerivativeAtAFlatStart() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(withCurrentMeasurements(describeRedundantMeterSet()));
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
 
@@ -708,6 +737,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void scalesAStepLongerThanTheLimitDownToIt() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork,
                 withNoiseFreeValues(describeRedundantMeterSet()));
 
@@ -726,6 +756,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void iteratesWithTheSolverItIsGiven() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         // a solver that calls the start the answer, which no other could be mistaken for
         WlsSolverFactory standingStill = new WlsSolverFactory() {
             @Override
@@ -743,7 +774,7 @@ class WlsStateEstimatorTest {
                     }
 
                     @Override
-                    public WlsSolverResult run() {
+                    public WlsSolverResult run(ReportNode reportNode) {
                         return new WlsSolverResult(WlsSolverStatus.CONVERGED, "", 0);
                     }
 
@@ -769,6 +800,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void endsUnobservableWhenTheMeasurementsMakeNoBusObservable() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBranch branch = branchAtTheReferenceBus();
         // one flow measurement for three unknowns: the voltage at each end and the angle at the far end
         List<LfMeasurement> measurements = List.of(
@@ -794,6 +826,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void estimatesAnIslandThatDoesNotContainTheReferenceBusOfTheNetwork() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBranch branch = lfNetwork.getBranches().stream()
                 .filter(b -> b.getBus1() != null && b.getBus2() != null)
                 .filter(b -> !b.getBus1().isReference() && !b.getBus2().isReference())
@@ -822,6 +855,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void callsAnEmptyMeasurementSetUnobservable() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsResult result = estimateFromFlat(List.of());
 
         assertEquals(Status.UNOBSERVABLE, result.getStatus());
@@ -843,6 +877,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void classifiesTheWholeNetworkAsObservableWithARedundantMeasurementSet() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = describeRedundantMeterSet();
 
         LfObservabilityResult observability = ObservabilityAnalysis.analyse(lfNetwork, measurements, true);
@@ -862,6 +897,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void analysisAndEstimationAgreeOnTheCriticalMeasurementsOfAMinimalSet() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeMinimalMeterSet());
 
         WlsResult result = estimateFromFlat(measurements);
@@ -878,6 +914,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void classifiesABusWithoutMeasurementsAsObservableThroughTheInjectionOfItsNeighbor() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBranch radialBranch = lfNetwork.getBranchById("L7-8-1");
         LfBus endBus = radialBranch.getBus2();
         List<LfMeasurement> measurements = redundantSetWithout(measurement -> isAt(measurement, endBus) || measurement.element() == radialBranch);
@@ -890,6 +927,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void estimatesTheObservableIslandWhenARadialBranchIsUnobservable() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBranch radialBranch = lfNetwork.getBranchById("L7-8-1");
         LfBus nearBus = radialBranch.getBus1();
         LfBus endBus = radialBranch.getBus2();
@@ -919,6 +957,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void doesNotUseAnInjectionAtTheEndOfAnUnobservableBranch() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBus bus6 = lfNetwork.getBranchById("L6-12-1").getBus1();
         LfBus bus12 = lfNetwork.getBranchById("L6-12-1").getBus2();
         LfBus bus13 = lfNetwork.getBranchById("L6-13-1").getBus2();
@@ -961,6 +1000,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void estimatesTheObservableIslandWhenABusOutsideItHasNoInitialVoltage() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBus unobservableBus = lfNetwork.getBranchById("L6-12-1").getBus2();
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, withNoiseFreeValues(describeSetWithoutMeasurementsAtBuses12And13()));
         // NaN is the initial voltage of a bus when the network has no voltage for it
@@ -996,6 +1036,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void setsTheAngleOfASingleBusIslandToZero() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBus bus = lfNetwork.getBuses().get(3);
         List<LfMeasurement> measurements = withNoiseFreeValues(List.of(LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, 0, 0.004)));
 
@@ -1021,6 +1062,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void estimatesTwoIslandsEachWithItsOwnReferenceBus() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeSetThatSplitsTheNetworkIntoTwoIslands());
 
         WlsResult result = estimateFromFlat(measurements);
@@ -1069,6 +1111,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void estimatesTheIslandWithTheMostBusesWhenTheEstimationOfAnIslandWithFewerBusesFails() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         // island 1 has 5 buses and island 2 has 9
         WlsResult result = estimateFromFlat(twoIslandsWithAnOverflowingValueIn(1));
 
@@ -1089,6 +1132,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void returnsAnEmptyResultWhenTheIslandWithTheMostBusesIsNotEstimated() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsResult result = estimateFromFlat(twoIslandsWithAnOverflowingValueIn(2));
 
         assertEquals(List.of(Status.ESTIMATED, Status.FAILED),
@@ -1114,6 +1158,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void takesTheIslandWithTheLowerNumberWhenTwoIslandsHaveTheSameNumberOfBuses() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> exact = new ArrayList<>(describeIslandOfTwoBuses("L1-2-1"));
         exact.addAll(describeIslandOfTwoBuses("L9-10-1"));
         List<LfMeasurement> measurements = withNoiseFreeValues(exact);
@@ -1133,6 +1178,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void endsFailedWhenTheEstimationOfEveryIslandFails() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsResult result = estimateFromFlat(twoIslandsWithAnOverflowingValueIn(1, 2));
 
         List<LfObservabilityResult.Island> islands = result.getObservability().getIslands();
@@ -1171,6 +1217,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void doesNotReturnAnIslandThatReachesTheMaximumNumberOfIterations() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeSetThatSplitsTheNetworkIntoTwoIslands());
         List<LfObservabilityResult.Island> islands = ObservabilityAnalysis.analyse(lfNetwork, measurements).getIslands();
         // island 2, which has the most buses, starts at the solution. Island 1 starts at a flat profile, which one iteration does not solve
@@ -1197,6 +1244,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void takesTheStatusOfTheIslandWithTheMostBusesWhenNoIslandIsEstimated() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfObservabilityResult.Island> islands = ObservabilityAnalysis.analyse(lfNetwork, describeSetThatSplitsTheNetworkIntoTwoIslands()).getIslands();
         int numberOfIslandWithMostBuses = islands.get(0).busCount() >= islands.get(1).busCount() ? 1 : 2;
         // one iteration from a flat start is not enough for an island, and a value of 1e300 makes its iteration overflow
@@ -1214,6 +1262,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void returnsNoInjectionForABusAtAnUnobservableBranch() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsResult result = estimateFromFlat(withNoiseFreeValues(describeSetThatSplitsTheNetworkIntoTwoIslands()));
 
         assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
@@ -1256,6 +1305,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void returnsAPositiveMagnitudeWhenTheIterationConvergedToANegativeOne() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBus bus = lfNetwork.getBusById("VL5_0");
         // without a voltage measurement at the bus, the model predicts the same value for every measurement at (v, phi) and at (-v, phi + 180 degrees)
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork,
@@ -1267,6 +1317,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void returnsAPositiveMagnitudeWhenTheReferenceBusConvergedToANegativeOne() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBus reference = lfNetwork.getBuses().stream().filter(LfBus::isReference).findFirst().orElseThrow();
         // the angle of the reference bus is fixed, so the equivalent state has the angles of all other buses shifted
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork,
@@ -1278,6 +1329,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void iteratesAgainWhenABusWithAVoltageMeasurementConvergedToANegativeMagnitude() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         LfBus bus = lfNetwork.getBusById("VL5_0");
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, withNoiseFreeValues(describeRedundantMeterSet()));
         // the power measurements keep the iteration close to this start, although the voltage measurement at the bus contradicts it
@@ -1314,6 +1366,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void endsFailedWhenAnEstimatedVoltageIsNotRealistic() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsResult result = estimateFromFlat(describeSetWithAWrongReactiveFlowTowardsBus8());
 
         assertEquals(Status.FAILED, result.getStatus(), "no residual reveals the wrong measurement, but the voltage it leads to is not realistic");
@@ -1323,6 +1376,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void checksTheVoltagesAgainstTheRealisticRangeThatWasSet() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, describeSetWithAWrongReactiveFlowTowardsBus8());
         estimator.setRealisticVoltageRange(0.2, 2);
 
@@ -1335,6 +1389,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void throwsForARealisticVoltageRangeThatIsNotValid() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, List.of());
 
         assertThrows(IllegalArgumentException.class, () -> estimator.setRealisticVoltageRange(-0.1, 2));
@@ -1345,6 +1400,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void estimatesNothingOfANetworkThatIsNotFullyObservableUnderTheSkipComponentPolicy() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, withNoiseFreeValues(describeSetThatSplitsTheNetworkIntoTwoIslands()));
 
         WlsResult result = estimator.estimate(new WlsParameters(), UnobservablePolicy.SKIP_COMPONENT);
@@ -1357,6 +1413,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void throwsForANetworkThatIsNotFullyObservableUnderTheThrowPolicy() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, withNoiseFreeValues(describeSetThatSplitsTheNetworkIntoTwoIslands()));
         WlsParameters parameters = new WlsParameters();
 
@@ -1367,6 +1424,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void estimatesAFullyObservableNetworkUnderEveryPolicy() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         for (UnobservablePolicy policy : UnobservablePolicy.values()) {
             WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, withNoiseFreeValues(describeRedundantMeterSet()));
 
@@ -1379,6 +1437,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void findsNoObservableIslandWithoutAVoltageMeasurement() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = redundantSetWithout(measurement -> measurement.type() == AcEquationType.BUS_TARGET_V);
 
         LfObservabilityResult observability = ObservabilityAnalysis.analyse(lfNetwork, measurements);
@@ -1396,6 +1455,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void startsFromAFlatProfileWhenGivenNoStart() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork,
                 withNoiseFreeValues(describeRedundantMeterSet()));
 
@@ -1406,6 +1466,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void startsFromADcLoadFlowWhenGivenThatInitializer() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork, measurements);
 
@@ -1422,9 +1483,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void refusesABranchWhoseImpedanceItCannotResolve() {
-        Network network = IeeeCdfNetworkFactory.create14();
-        network.getLine("L1-2-1").setR(0).setX(0);
-        solveAndLoad(network);
+        solveAndLoad(StateEstimationNetworkFactory.createIeee14WithLineWithoutImpedance());
         List<LfMeasurement> measurements = describeRedundantMeterSet();
 
         PowsyblException refused = assertThrows(PowsyblException.class, () -> new WlsStateEstimator(lfNetwork, measurements));
@@ -1435,17 +1494,12 @@ class WlsStateEstimatorTest {
 
     @Test
     void readsTheLiveEndOfABranchOpenAtTheOther() {
-        Network network = IeeeCdfNetworkFactory.create14();
+        solveAndLoad(StateEstimationNetworkFactory.createIeee14WithLineOpenAtSide2(true));
         Line line = network.getLine("L1-2-1");
-        line.getTerminal2().disconnect();
-        LoadFlow.Runner runner = new LoadFlow.Runner(new OpenLoadFlowProvider(new DenseMatrixFactory()));
-        assertTrue(runner.run(network, new LoadFlowParameters()).isFullyConverged());
-
-        LfNetwork lf = Networks.load(network, new FirstSlackBusSelector()).get(0);
-        LfBranch halfOpen = lf.getBranchById("L1-2-1");
+        LfBranch halfOpen = lfNetwork.getBranchById("L1-2-1");
 
         // the line still charges from the end that is connected, and a meter there reads it
-        WlsStateEstimator probe = new WlsStateEstimator(lf, List.of(
+        WlsStateEstimator probe = new WlsStateEstimator(lfNetwork, List.of(
                 LfMeasurement.of(AcEquationType.BRANCH_TARGET_P1, halfOpen, 0, 0.01),
                 LfMeasurement.of(AcEquationType.BRANCH_TARGET_Q1, halfOpen, 0, 0.01)));
         probe.init(new PreviousValueVoltageInitializer());
@@ -1456,12 +1510,13 @@ class WlsStateEstimatorTest {
         assertNotEquals(0, predicted[1], 1e-3, "the charging of an open line is not nothing");
 
         List<LfMeasurement> atTheOpenEnd = List.of(LfMeasurement.of(AcEquationType.BRANCH_TARGET_P2, halfOpen, 0, 0.01));
-        assertThrows(IllegalArgumentException.class, () -> new WlsStateEstimator(lf, atTheOpenEnd));
+        assertThrows(IllegalArgumentException.class, () -> new WlsStateEstimator(lfNetwork, atTheOpenEnd));
     }
 
     @Test
     void readsTheChargingCurrentAtTheLiveEndOfAnOpenBranch() {
-        Line line = openAtSide2(true);
+        solveAndLoad(StateEstimationNetworkFactory.createIeee14WithLineOpenAtSide2(true));
+        Line line = network.getLine("L1-2-1");
         List<LfMeasurement> described = describeRedundantMeterSet();
         described.add(LfMeasurement.of(AcEquationType.BRANCH_TARGET_I1, lfNetwork.getBranchById(line.getId()), 0, 0.05));
 
@@ -1475,7 +1530,8 @@ class WlsStateEstimatorTest {
 
     @Test
     void estimatesWithACurrentMeasurementOnAnOpenBranchThatCarriesNone() {
-        Line line = openAtSide2(false);
+        solveAndLoad(StateEstimationNetworkFactory.createIeee14WithLineOpenAtSide2(false));
+        Line line = network.getLine("L1-2-1");
         List<LfMeasurement> described = describeRedundantMeterSet();
         described.add(LfMeasurement.of(AcEquationType.BRANCH_TARGET_I1, lfNetwork.getBranchById(line.getId()), 0, 0.05));
 
@@ -1492,7 +1548,8 @@ class WlsStateEstimatorTest {
 
     @Test
     void leavesACurrentReadWhereNoneCanFlowWhollyInItsResidual() {
-        Line line = openAtSide2(false);
+        solveAndLoad(StateEstimationNetworkFactory.createIeee14WithLineOpenAtSide2(false));
+        Line line = network.getLine("L1-2-1");
         List<LfMeasurement> measurements = withNoiseFreeValues(describeRedundantMeterSet());
         measurements.add(LfMeasurement.of(AcEquationType.BRANCH_TARGET_I1, lfNetwork.getBranchById(line.getId()), 0.1, 0.05));
 
@@ -1508,20 +1565,9 @@ class WlsStateEstimatorTest {
         assertEquals(0.1 / 0.05, current.normalizedResidual(), 1e-9);
     }
 
-    /** Opens a line of the 14 bus network at its second end, with or without its charging, and solves it. */
-    private Line openAtSide2(boolean charging) {
-        Network network = IeeeCdfNetworkFactory.create14();
-        Line line = network.getLine("L1-2-1");
-        if (!charging) {
-            line.setG1(0).setB1(0).setG2(0).setB2(0);
-        }
-        line.getTerminal2().disconnect();
-        solveAndLoad(network);
-        return line;
-    }
-
     @Test
     void callsADivergingIterationFailedRatherThanUnconverged() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         // 500 MW into every branch at side 1 at once, which no state can produce: that violates
         // Kirchhoff at every bus, and Gauss-Newton walks away from it rather than settling
         List<LfMeasurement> measurements = new ArrayList<>();
@@ -1561,6 +1607,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void stopsAtTheIterationCapWithoutCallingItAFailure() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         WlsStateEstimator estimator = new WlsStateEstimator(lfNetwork,
                 withNoiseFreeValues(describeRedundantMeterSet()));
         estimator.init(new UniformValueVoltageInitializer());
@@ -1575,6 +1622,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void endsFailedWithANumericalCauseWhenTheGainMatrixOfAnObservableIslandIsSingular() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         // the measurements make the network fully observable, but this solver returns the status SINGULAR_GAIN_MATRIX
         WlsSolverFactory singular = new WlsSolverFactory() {
             @Override
@@ -1592,7 +1640,7 @@ class WlsStateEstimatorTest {
                     }
 
                     @Override
-                    public WlsSolverResult run() {
+                    public WlsSolverResult run(ReportNode reportNode) {
                         return new WlsSolverResult(WlsSolverStatus.SINGULAR_GAIN_MATRIX, "The gain matrix could not be decomposed", 0);
                     }
 
@@ -1617,6 +1665,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void callsARunThatLeavesTheFiniteNumbersFailed() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         List<LfMeasurement> measurements = moveOneMeasurement(
                 withNoiseFreeValues(describeRedundantMeterSet()), 1, 1e300);
 
@@ -1630,6 +1679,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void neverMistakesRoundOffAtTheMinimumForDivergence() {
+        solveAndLoad(IeeeCdfNetworkFactory.create14());
         // noisy measurements leave a real minimum, and a tolerance no iteration can reach keeps the run
         // going after it, where the objective moves by round-off alone
         List<LfMeasurement> described = describeRedundantMeterSet();
@@ -1656,12 +1706,7 @@ class WlsStateEstimatorTest {
 
     @Test
     void estimatesAlongsideAMeasurementNoUnknownCanMove() {
-        Network network = Network.create("one-bus", "test");
-        VoltageLevel vl = network.newSubstation().setId("S").add()
-                .newVoltageLevel().setId("VL").setNominalV(100).setTopologyKind(TopologyKind.BUS_BREAKER).add();
-        vl.getBusBreakerView().newBus().setId("B").add();
-        vl.newLoad().setId("L").setBus("B").setConnectableBus("B").setP0(10).setQ0(0).add();
-        LfNetwork oneBus = Networks.load(network, new FirstSlackBusSelector()).get(0);
+        LfNetwork oneBus = Networks.load(StateEstimationNetworkFactory.createSingleBus(), new FirstSlackBusSelector()).get(0);
         LfBus bus = oneBus.getBuses().get(0);
         // an injection is the sum of branch and shunt terms, and this bus has neither, so the
         // measurement reaches no unknown and its column of the Jacobian is empty. It is ordered ahead of
@@ -1670,9 +1715,7 @@ class WlsStateEstimatorTest {
                 LfMeasurement.of(AcEquationType.BUS_TARGET_P, bus, 0.1, 0.01),
                 LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, 1.02, 0.004));
 
-        WlsStateEstimator estimator = new WlsStateEstimator(oneBus, measurements);
-        estimator.init(new UniformValueVoltageInitializer());
-        WlsResult result = estimator.estimate();
+        WlsResult result = estimateFromFlat(oneBus, measurements);
 
         assertEquals(Status.ESTIMATED, result.getStatus(), result.getStatusText());
         assertEquals(102, result.getBusResults().get(0).v(), 1e-9);

@@ -87,12 +87,15 @@ final class StateEstimationResultBuilder {
      * @param lfNetwork the network that was estimated
      * @param measurements the measurements it was estimated from
      * @param result the result of the estimation
+     * @return the result of each synchronous component of the network, in the order of
+     *         {@link WlsResult#getSynchronousComponentResults()}
      */
-    void add(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result) {
-        addComponentResults(lfNetwork, measurements, result);
+    List<ComponentResult> add(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result) {
+        List<ComponentResult> added = addComponentResults(lfNetwork, measurements, result);
         addBusResults(lfNetwork, result);
         addBranchResults(lfNetwork, result);
         addMeasurementResults(result);
+        return added;
     }
 
     StateEstimationResult build(String variantId) {
@@ -106,7 +109,8 @@ final class StateEstimationResultBuilder {
      * of them. Each measurement belongs to one synchronous component, so each component also has
      * its own objective function value.
      */
-    private void addComponentResults(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result) {
+    private List<ComponentResult> addComponentResults(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result) {
+        List<ComponentResult> added = new ArrayList<>();
         Map<Integer, Double> objective = new HashMap<>();
         for (WlsResult.MeasurementResult measurement : result.getMeasurementResults()) {
             objective.merge(synchronousComponentOf(measurements.get(measurement.measurementIndex()).element()),
@@ -118,10 +122,12 @@ final class StateEstimationResultBuilder {
                     .filter(candidate -> candidate.getNumSC() == numSC)
                     .findFirst()
                     .orElseThrow();
-            componentResults.add(new ComponentResultImpl(componentResult.status(), buildStatusText(result, componentResult),
+            added.add(new ComponentResultImpl(componentResult.status(), buildStatusText(result, componentResult),
                     componentResult.iterationCount(), collectReferenceBusIds(lfNetwork, synchronousNetwork, result),
                     objective.getOrDefault(numSC, 0.0)));
         }
+        componentResults.addAll(added);
+        return added;
     }
 
     /**

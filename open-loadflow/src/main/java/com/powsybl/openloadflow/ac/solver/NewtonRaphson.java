@@ -93,7 +93,7 @@ public class NewtonRaphson extends AbstractAcSolver {
                                               parameters.getStoppingCriteria(), testResult,
                                               iterationReportNode);
 
-            return reportAndReturnStatus(LOGGER, testResult, iterationReportNode);
+            return reportAndReturnStatus(LOGGER, testResult, reportNode, iterationReportNode);
         } finally {
             iterations.increment();
         }

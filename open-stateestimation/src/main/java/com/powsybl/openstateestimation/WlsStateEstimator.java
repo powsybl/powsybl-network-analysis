@@ -47,6 +47,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -105,6 +106,19 @@ public class WlsStateEstimator {
 
     /** The problem of the last estimation, over the islands that are in the result. The result is built from it. */
     private WlsProblem problem;
+
+    /** A measurable quantity of a bus or of a branch. The type tells which of the two the element is. */
+    private record Quantity(int elementNum, AcEquationType type) {
+    }
+
+    /**
+     * The terms that give the results, created at their first use. They belong to no equation, so
+     * they add no row to the Jacobian.
+     */
+    private final Map<Quantity, List<SingleEquationTerm<AcVariableType, AcEquationType>>> resultTermsByQuantity = new HashMap<>();
+
+    /** The flow and current terms of the branches. A bus injection and a branch result use the same term. */
+    private final Map<Quantity, SingleEquationTerm<AcVariableType, AcEquationType>> resultBranchTermsByQuantity = new HashMap<>();
 
     private Matrix gain;
 
@@ -330,12 +344,12 @@ public class WlsStateEstimator {
         islandInProblem[island.number()] = true;
         WlsProblem islandProblem = formulate(islandInProblem);
         double[] start = equationSystem.getStateVector().get().clone();
-        WlsSolverResult solved = solverFactory.create(islandProblem, jacobian, parameters).run();
+        WlsSolverResult solved = solverFactory.create(islandProblem, jacobian, parameters).run(network.getReportNode());
         int iterationCount = solved.iterations();
         boolean voltageResidualChanged = solved.status() == WlsSolverStatus.CONVERGED && makeVoltageMagnitudesPositive(island, islandProblem);
         if (voltageResidualChanged) {
             // the sign of the voltage magnitude changed at a bus with a voltage measurement, so the state is no longer a minimum
-            solved = solverFactory.create(islandProblem, jacobian, parameters).run();
+            solved = solverFactory.create(islandProblem, jacobian, parameters).run(network.getReportNode());
             iterationCount += solved.iterations();
             if (solved.status() == WlsSolverStatus.CONVERGED) {
                 makeVoltageMagnitudesPositive(island, islandProblem);
@@ -445,7 +459,7 @@ public class WlsStateEstimator {
             boolean fixed = variable.getType() == AcVariableType.BUS_PHI && observability.isReferenceBusOfIsland(bus);
             unknown[variable.getRow()] = islandInProblem[observability.getObservableIslandNumber(bus)] && !fixed;
         }
-        return new WlsProblem(equationSystem, equations, values, standardDeviations, included, unknown, matrixFactory);
+        return new WlsProblem(network, equationSystem, equations, values, standardDeviations, included, unknown, matrixFactory);
     }
 
     /** The observability analysis has classified the island as observable, so the cause of a singular gain matrix is numerical. */
@@ -498,7 +512,14 @@ public class WlsStateEstimator {
     }
 
     /**
-     * The diagonal of G^-1, one solve per unknown, without forming the inverse.
+     * The diagonal of G^-1, without forming the inverse.
+     *
+     * <p>This method solves one linear system per unknown, and {@link #propagatedVariances} solves
+     * one per equation. On a large network these solves take more time than the iterations of the
+     * estimation. {@code LUDecomposition} can solve several right-hand sides in one call when they
+     * are given as a {@code DenseMatrix}. The number of values of a {@code DenseMatrix} is limited
+     * to {@code DenseMatrix.MAX_ELEMENT_COUNT}, so the right-hand sides of a large network would
+     * have to be solved in blocks.</p>
      */
     private double[] estimateVariances(GainFactorization factorization) {
         int unknownCount = problem.getUnknownCount();
@@ -517,7 +538,8 @@ public class WlsStateEstimator {
     }
 
     /**
-     * The diagonal of {@code H G^-1 H^T}, per equation.
+     * The diagonal of {@code H G^-1 H^T}, per equation. One linear system is solved per equation.
+     * The cost is described in {@link #estimateVariances}.
      */
     private double[] propagatedVariances(GainFactorization factorization, Matrix scaledJacobian) {
         double[] propagated = new double[problem.getEquationCount()];
@@ -615,14 +637,12 @@ public class WlsStateEstimator {
             return Double.NaN;
         }
         double sum = 0;
-        for (SingleEquationTerm<AcVariableType, AcEquationType> term : MeasurementFunctionTerms.terms(
-                type, element, equationSystem.getVariableSet())) {
+        for (SingleEquationTerm<AcVariableType, AcEquationType> term : getResultTerms(element, type)) {
             for (Variable<AcVariableType> variable : term.getVariables()) {
                 if (variable.getRow() < 0 || !isInResult(network.getBus(variable.getElementNum()))) {
                     return Double.NaN;
                 }
             }
-            term.setStateVector(equationSystem.getStateVector());
             sum += term.eval();
         }
         return sum * unitFactor(type, element);
@@ -632,6 +652,20 @@ public class WlsStateEstimator {
     private boolean isAtAnUnobservableBranch(LfBus bus) {
         return bus.getBranches().stream()
                 .anyMatch(branch -> branch.getBus1() != null && branch.getBus2() != null && !observability.isObservable(branch));
+    }
+
+    private List<SingleEquationTerm<AcVariableType, AcEquationType>> getResultTerms(LfElement element, AcEquationType type) {
+        return resultTermsByQuantity.computeIfAbsent(new Quantity(element.getNum(), type), quantity -> {
+            List<SingleEquationTerm<AcVariableType, AcEquationType>> terms = MeasurementFunctionTerms.terms(
+                    type, element, equationSystem.getVariableSet(), this::getResultBranchTerm);
+            terms.forEach(term -> term.setStateVector(equationSystem.getStateVector()));
+            return terms;
+        });
+    }
+
+    private SingleEquationTerm<AcVariableType, AcEquationType> getResultBranchTerm(LfBranch branch, AcEquationType type) {
+        return resultBranchTermsByQuantity.computeIfAbsent(new Quantity(branch.getNum(), type),
+                quantity -> MeasurementFunctionTerms.branchTerm(branch, type, equationSystem.getVariableSet()));
     }
 
     /**

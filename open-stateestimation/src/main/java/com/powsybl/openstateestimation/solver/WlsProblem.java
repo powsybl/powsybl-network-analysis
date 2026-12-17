@@ -11,8 +11,11 @@ import com.powsybl.math.matrix.Matrix;
 import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.na.equations.Equation;
 import com.powsybl.na.equations.EquationSystem;
+import com.powsybl.na.equations.Variable;
 import com.powsybl.na.equations.ac.AcEquationType;
 import com.powsybl.na.equations.ac.AcVariableType;
+import com.powsybl.na.network.LfBus;
+import com.powsybl.na.network.LfNetwork;
 
 import java.util.List;
 import java.util.Objects;
@@ -34,11 +37,17 @@ import java.util.Objects;
 public final class WlsProblem {
 
     /**
-     * @param matrix {@code W^(1/2) H^T} over the unknowns only
+     * @param matrix {@code H^T W^(1/2)} over the unknowns only
      * @param finite whether every derivative in it is a finite number
      */
     public record ScaledJacobian(Matrix matrix, boolean finite) {
     }
+
+    /** An unknown of the problem: the voltage magnitude or the voltage angle of a bus. */
+    public record Unknown(AcVariableType type, LfBus bus) {
+    }
+
+    private final LfNetwork network;
 
     private final EquationSystem<AcVariableType, AcEquationType> equationSystem;
 
@@ -69,6 +78,7 @@ public final class WlsProblem {
     private final int unknownCount;
 
     /**
+     * @param network            the network on which the equations are written
      * @param equationSystem     the measurement model
      * @param equations          the equation of each measurement, in measurement order
      * @param values             the value of each measurement, per unit
@@ -77,9 +87,10 @@ public final class WlsProblem {
      * @param unknown            per state row, whether the variable is an unknown of the problem
      * @param matrixFactory      creates the matrices given to a solver
      */
-    public WlsProblem(EquationSystem<AcVariableType, AcEquationType> equationSystem,
+    public WlsProblem(LfNetwork network, EquationSystem<AcVariableType, AcEquationType> equationSystem,
                       List<Equation<AcVariableType, AcEquationType>> equations, double[] values,
                       double[] standardDeviations, boolean[] included, boolean[] unknown, MatrixFactory matrixFactory) {
+        this.network = Objects.requireNonNull(network);
         this.equationSystem = Objects.requireNonNull(equationSystem);
         this.equations = List.copyOf(equations);
         this.values = values.clone();
@@ -141,6 +152,16 @@ public final class WlsProblem {
         return unknownCount;
     }
 
+    /** The unknown that has this column in the gain matrix. */
+    public Unknown getUnknown(int gainColumn) {
+        for (Variable<AcVariableType> variable : equationSystem.getIndex().getSortedVariablesToFind()) {
+            if (rowToColumn[variable.getRow()] == gainColumn) {
+                return new Unknown(variable.getType(), network.getBus(variable.getElementNum()));
+            }
+        }
+        throw new IllegalArgumentException("No unknown has the gain column " + gainColumn);
+    }
+
     /** The column of the quantity of a measurement in H^T, which is also its column in a scaled Jacobian. */
     public int getEquationColumn(int measurement) {
         return equations.get(measurement).getColumn();
@@ -190,7 +211,7 @@ public final class WlsProblem {
     }
 
     /**
-     * Builds W^(1/2) H^T restricted to the unknowns. The gain matrix is this matrix times its
+     * Builds H^T W^(1/2) restricted to the unknowns. The gain matrix is this matrix times its
      * transpose. A new matrix is built at each call. The reason is that a dense matrix iterates only
      * over its non-zero values, so the position of an element in that iteration changes when a
      * derivative that was zero at a flat start becomes non-zero.

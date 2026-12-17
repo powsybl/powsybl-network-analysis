@@ -8,7 +8,9 @@
 package com.powsybl.openstateestimation.util;
 
 import com.powsybl.commons.report.ReportNode;
+import com.powsybl.commons.report.ReportNodeAdder;
 import com.powsybl.commons.report.TypedValue;
+import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
 
 /**
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
@@ -20,6 +22,8 @@ public final class StateEstimationReports {
     private static final String STATUS = "status";
 
     private static final String ITERATION_COUNT = "iterationCount";
+
+    private static final String OBJECTIVE_FUNCTION_VALUE = "objectiveFunctionValue";
 
     private StateEstimationReports() {
     }
@@ -48,35 +52,40 @@ public final class StateEstimationReports {
     }
 
     public static void reportIgnoredMeasurements(ReportNode reportNode, int count, String reason) {
-        reportNode.newReportNode()
-                .withMessageTemplate("olf.stateEstimationIgnoredMeasurements")
-                .withUntypedValue(COUNT, count)
+        newCountReportNode(reportNode, "olf.stateEstimationIgnoredMeasurements", count, TypedValue.WARN_SEVERITY)
                 .withUntypedValue("reason", reason)
-                .withSeverity(TypedValue.WARN_SEVERITY)
                 .add();
     }
 
     public static void reportMergedMeasurements(ReportNode reportNode, int count) {
-        reportNode.newReportNode()
-                .withMessageTemplate("olf.stateEstimationMergedMeasurements")
-                .withUntypedValue(COUNT, count)
-                .withSeverity(TypedValue.INFO_SEVERITY)
-                .add();
+        newCountReportNode(reportNode, "olf.stateEstimationMergedMeasurements", count, TypedValue.INFO_SEVERITY).add();
     }
 
     public static void reportMeasurementsSummedIntoBusInjections(ReportNode reportNode, int count) {
-        reportNode.newReportNode()
-                .withMessageTemplate("olf.stateEstimationMeasurementsSummedIntoBusInjections")
-                .withUntypedValue(COUNT, count)
-                .withSeverity(TypedValue.INFO_SEVERITY)
-                .add();
+        newCountReportNode(reportNode, "olf.stateEstimationMeasurementsSummedIntoBusInjections", count, TypedValue.INFO_SEVERITY).add();
     }
 
     public static void reportZeroInjections(ReportNode reportNode, int count) {
-        reportNode.newReportNode()
-                .withMessageTemplate("olf.stateEstimationZeroInjections")
+        newCountReportNode(reportNode, "olf.stateEstimationZeroInjections", count, TypedValue.INFO_SEVERITY).add();
+    }
+
+    private static ReportNodeAdder newCountReportNode(ReportNode reportNode, String messageTemplate, int count, TypedValue severity) {
+        return reportNode.newReportNode()
+                .withMessageTemplate(messageTemplate)
                 .withUntypedValue(COUNT, count)
-                .withSeverity(TypedValue.INFO_SEVERITY)
+                .withSeverity(severity);
+    }
+
+    public static ReportNode reportIteration(ReportNode reportNode, int iteration, double objectiveFunctionValue,
+                                             double largestStateChange, String variableType, String busId) {
+        return reportNode.newReportNode()
+                .withMessageTemplate("olf.stateEstimationIteration")
+                .withUntypedValue("iteration", iteration)
+                .withUntypedValue(OBJECTIVE_FUNCTION_VALUE, objectiveFunctionValue)
+                .withUntypedValue("largestStateChange", largestStateChange)
+                .withUntypedValue("variableType", variableType)
+                .withUntypedValue("busId", busId)
+                .withSeverity(TypedValue.TRACE_SEVERITY)
                 .add();
     }
 
@@ -93,11 +102,7 @@ public final class StateEstimationReports {
     }
 
     public static void reportMeasurementsNotUsed(ReportNode reportNode, int count) {
-        reportNode.newReportNode()
-                .withMessageTemplate("olf.stateEstimationMeasurementsNotUsed")
-                .withUntypedValue(COUNT, count)
-                .withSeverity(TypedValue.WARN_SEVERITY)
-                .add();
+        newCountReportNode(reportNode, "olf.stateEstimationMeasurementsNotUsed", count, TypedValue.WARN_SEVERITY).add();
     }
 
     public static void reportIslandNotEstimated(ReportNode reportNode, int islandNumber, int busCount, String status, String statusText) {
@@ -125,29 +130,36 @@ public final class StateEstimationReports {
                 .add();
     }
 
-    public static ReportNode reportStateEstimationCompleteWithSuccess(ReportNode reportNode, String status, int iterationCount) {
-        return reportNode.newReportNode()
-                .withMessageTemplate("olf.stateEstimationCompleteWithSuccess")
-                .withUntypedValue(STATUS, status)
-                .withUntypedValue(ITERATION_COUNT, iterationCount)
+    public static void reportStepSize(ReportNode reportNode, double stepSize, double maxStep) {
+        reportNode.newReportNode()
+                .withMessageTemplate("olf.stateEstimationStepSize")
+                .withUntypedValue("stepSize", stepSize)
+                .withUntypedValue("maxStep", maxStep)
                 .withSeverity(TypedValue.INFO_SEVERITY)
                 .add();
     }
 
-    public static ReportNode reportStateEstimationCompleteWithError(ReportNode reportNode, String status, int iterationCount, String statusText) {
-        ReportNode errorNode = reportNode.newReportNode()
-                .withMessageTemplate("olf.stateEstimationCompleteWithError")
-                .withUntypedValue(STATUS, status)
+    public static ReportNode reportStateEstimationCompletion(ReportNode reportNode, Status status, int iterationCount,
+                                                       double objectiveFunctionValue, String statusText) {
+        boolean estimated = status == Status.ESTIMATED;
+        TypedValue severity = estimated ? TypedValue.INFO_SEVERITY : TypedValue.ERROR_SEVERITY;
+        ReportNodeAdder adder = reportNode.newReportNode()
+                .withMessageTemplate(estimated ? "olf.stateEstimationCompleteWithSuccess" : "olf.stateEstimationCompleteWithError")
+                .withUntypedValue(STATUS, status.name())
                 .withUntypedValue(ITERATION_COUNT, iterationCount)
-                .withSeverity(TypedValue.ERROR_SEVERITY)
-                .add();
+                .withSeverity(severity);
+        if (estimated) {
+            // the state of a run with another status is not an estimate, so its objective function value is not reported
+            adder.withUntypedValue(OBJECTIVE_FUNCTION_VALUE, objectiveFunctionValue);
+        }
+        ReportNode completionReportNode = adder.add();
         if (!statusText.isEmpty()) {
-            errorNode.newReportNode()
+            completionReportNode.newReportNode()
                     .withMessageTemplate("olf.stateEstimationStatusText")
                     .withUntypedValue("statusText", statusText)
-                    .withSeverity(TypedValue.ERROR_SEVERITY)
+                    .withSeverity(severity)
                     .add();
         }
-        return errorNode;
+        return completionReportNode;
     }
 }

@@ -21,7 +21,6 @@ import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.math.matrix.SparseMatrixFactory;
 import com.powsybl.na.commons.Markers;
 import com.powsybl.na.commons.PowsyblOpenLoadFlowVersion;
-import com.powsybl.na.commons.ProviderConstants;
 import com.powsybl.na.equations.dc.DcEquationSystemCreationParameters;
 import com.powsybl.na.network.LfNetwork;
 import com.powsybl.na.network.LfNetworkParameters;
@@ -57,10 +56,9 @@ import java.util.concurrent.TimeUnit;
  * measurements attached to its equipment. Synchronous components connected through detailed DC
  * equipment are loaded as one {@code LfNetwork} and estimated together.
  *
- * <p>Of the three operations of the API, {@link #analyseObservability} and {@link #estimate} are
- * implemented. Both aggregate the measurements in the same way. With the same parameters, the
- * observable islands of an estimation are therefore the observable islands that the observability
- * analysis returns.</p>
+ * <p>{@link #analyseObservability} and {@link #estimate} aggregate the measurements in the same
+ * way. With the same parameters, the observable islands of an estimation are therefore the
+ * observable islands that the observability analysis returns.</p>
  *
  * <p>A synchronous component is fully observable when it is one observable island. For any other
  * component, the {@link UnobservablePolicy} selects the result: its observable islands are solved
@@ -74,6 +72,8 @@ import java.util.concurrent.TimeUnit;
  */
 @AutoService(StateEstimationProvider.class)
 public class OpenStateEstimationProvider implements StateEstimationProvider {
+
+    public static final String NAME = "OpenStateEstimation";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(OpenStateEstimationProvider.class);
 
@@ -89,7 +89,7 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
 
     @Override
     public String getName() {
-        return ProviderConstants.NAME;
+        return NAME;
     }
 
     @Override
@@ -218,8 +218,8 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
             estimator.setRealisticVoltageRange(parametersExt.getMinRealisticVoltage(), parametersExt.getMaxRealisticVoltage());
             estimator.init(voltageInitializer(parameters.getVoltageInitMode(), networkParameters));
             WlsResult result = estimator.estimate(parametersExt.getWlsParameters(), parameters.getUnobservablePolicy());
-            reportCompletion(lfNetwork.getReportNode(), result);
-            results.add(lfNetwork, measurements, result);
+            List<ComponentResult> componentResults = results.add(lfNetwork, measurements, result);
+            reportCompletion(lfNetwork.getReportNode(), result, componentResults);
         }
         return results.build(variantId);
     }
@@ -253,13 +253,15 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
     }
 
     /** When the network has several synchronous components, the status of each one is written under a line that gives its number. */
-    private static void reportCompletion(ReportNode reportNode, WlsResult result) {
-        boolean severalComponents = result.getSynchronousComponentResults().size() > 1;
-        for (WlsResult.SynchronousComponentResult componentResult : result.getSynchronousComponentResults()) {
+    private static void reportCompletion(ReportNode reportNode, WlsResult result, List<ComponentResult> componentResults) {
+        List<WlsResult.SynchronousComponentResult> synchronousComponentResults = result.getSynchronousComponentResults();
+        boolean severalComponents = synchronousComponentResults.size() > 1;
+        for (int i = 0; i < synchronousComponentResults.size(); i++) {
+            WlsResult.SynchronousComponentResult componentResult = synchronousComponentResults.get(i);
             ReportNode componentNode = severalComponents
                     ? StateEstimationReports.reportSynchronousComponent(reportNode, componentResult.synchronousComponentNumber())
                     : reportNode;
-            reportCompletion(componentNode, result, componentResult);
+            reportCompletion(componentNode, result, componentResult, componentResults.get(i).getObjectiveFunctionValue());
         }
     }
 
@@ -267,20 +269,17 @@ public class OpenStateEstimationProvider implements StateEstimationProvider {
      * Writes the status of one synchronous component. With several observable islands, one line per
      * island that is not estimated replaces the status text, which gives the reason for one island only.
      */
-    private static void reportCompletion(ReportNode reportNode, WlsResult result, WlsResult.SynchronousComponentResult componentResult) {
-        String status = componentResult.status().name();
+    private static void reportCompletion(ReportNode reportNode, WlsResult result, WlsResult.SynchronousComponentResult componentResult,
+                                         double objectiveFunctionValue) {
         List<WlsResult.IslandResult> islandResults = result.getIslandResults().stream()
                 .filter(islandResult -> islandResult.synchronousComponentNumber() == componentResult.synchronousComponentNumber())
                 .toList();
         boolean severalIslands = islandResults.size() > 1;
-        ReportNode completionNode;
-        if (componentResult.status() == ComponentResult.Status.ESTIMATED) {
-            completionNode = StateEstimationReports.reportStateEstimationCompleteWithSuccess(reportNode, status, componentResult.iterationCount());
-        } else {
-            // for UNOBSERVABLE, the status text repeats the observability summary
-            String statusText = severalIslands || componentResult.status() == ComponentResult.Status.UNOBSERVABLE ? "" : componentResult.statusText();
-            completionNode = StateEstimationReports.reportStateEstimationCompleteWithError(reportNode, status, componentResult.iterationCount(), statusText);
-        }
+        // for UNOBSERVABLE, the status text repeats the observability summary
+        boolean withStatusText = !severalIslands && componentResult.status() != ComponentResult.Status.ESTIMATED
+                && componentResult.status() != ComponentResult.Status.UNOBSERVABLE;
+        ReportNode completionNode = StateEstimationReports.reportStateEstimationCompletion(reportNode, componentResult.status(),
+                componentResult.iterationCount(), objectiveFunctionValue, withStatusText ? componentResult.statusText() : "");
         if (severalIslands) {
             for (WlsResult.IslandResult islandResult : islandResults) {
                 if (!islandResult.isEstimated()) {
