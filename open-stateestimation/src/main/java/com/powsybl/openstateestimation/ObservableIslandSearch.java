@@ -97,25 +97,35 @@ final class ObservableIslandSearch {
         nodeObservable = new boolean[nodeCount];
         forests = new DecoupledProblemForest[measuredQuantitiesOfProblem.size()];
         criticalQuantities = new CriticalQuantities[measuredQuantitiesOfProblem.size()];
-        islandIndexOfNode = split();
+        findBranchesBetweenIslands();
+        findObservableNodes();
+        islandIndexOfNode = indexIslands();
     }
 
-    private int[] split() {
-        boolean foundUnobservableBranch = true;
-        while (foundUnobservableBranch) {
-            foundUnobservableBranch = false;
+    /**
+     * Computes the forest of each decoupled problem. A branch whose two ends are in different trees
+     * is between two islands. The forests are computed again without the measurements that depend on
+     * such a branch, until no more branches are found.
+     */
+    private void findBranchesBetweenIslands() {
+        boolean foundBranch = true;
+        while (foundBranch) {
+            foundBranch = false;
             for (int problem = 0; problem < forests.length; problem++) {
                 forests[problem] = new DecoupledProblemForest(measuredQuantitiesOfProblem.get(problem));
                 int[] treeOfNode = forests[problem].computeTreeOfEachNode();
                 for (int branch = 0; branch < node1OfBranch.length; branch++) {
                     if (!branchBetweenIslands[branch] && treeOfNode[node1OfBranch[branch]] != treeOfNode[node2OfBranch[branch]]) {
                         branchBetweenIslands[branch] = true;
-                        foundUnobservableBranch = true;
+                        foundBranch = true;
                     }
                 }
             }
         }
+    }
 
+    /** In a decoupled problem that needs a level, a node is observable when it is in the tree of the ground node. */
+    private void findObservableNodes() {
         Arrays.fill(nodeObservable, true);
         int groundNode = nodeCount;
         for (int problem = 0; problem < forests.length; problem++) {
@@ -126,27 +136,17 @@ final class ObservableIslandSearch {
                 }
             }
         }
+    }
 
-        // the branches that are not between two islands connect the nodes of each island
-        int[] parent = new int[nodeCount];
-        Arrays.setAll(parent, node -> node);
+    /** The branches that are not between two islands connect the nodes of each island. */
+    private int[] indexIslands() {
+        DisjointSets islands = new DisjointSets(nodeCount);
         for (int branch = 0; branch < node1OfBranch.length; branch++) {
             if (!branchBetweenIslands[branch]) {
-                parent[MeasurementForest.findRoot(parent, node1OfBranch[branch])] = MeasurementForest.findRoot(parent, node2OfBranch[branch]);
+                islands.union(node1OfBranch[branch], node2OfBranch[branch]);
             }
         }
-        int[] islandIndexOfRoot = new int[nodeCount];
-        Arrays.fill(islandIndexOfRoot, -1);
-        int[] islandIndex = new int[nodeCount];
-        int islandCount = 0;
-        for (int node = 0; node < nodeCount; node++) {
-            int root = MeasurementForest.findRoot(parent, node);
-            if (islandIndexOfRoot[root] < 0) {
-                islandIndexOfRoot[root] = islandCount++;
-            }
-            islandIndex[node] = islandIndexOfRoot[root];
-        }
-        return islandIndex;
+        return islands.indexSets();
     }
 
     /** Whether the search keeps the injection of a node, if it is measured: no branch at the node is between two islands. */

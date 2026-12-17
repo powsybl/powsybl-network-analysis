@@ -24,17 +24,9 @@ import java.util.Objects;
  * equations, so its result does not depend on whether an estimation would converge.
  *
  * <p>The analysis uses the decoupling of active power and angles from reactive power and voltage
- * magnitudes. It does not use:</p>
- * <ul>
- *   <li>current magnitude measurements, which belong to neither decoupled problem;</li>
- *   <li>the shunt admittances of branches and buses, through which reactive power depends weakly on
- *       the voltage magnitudes themselves. An island therefore needs a voltage measurement;</li>
- *   <li>measurements at the connected end of a branch that is open at the other end.</li>
- * </ul>
- *
- * <p>The analysis is conservative. It can classify a bus as not observable although an estimation
- * that includes the bus has a gain matrix that is not singular. The opposite case occurs only for
- * special values of the branch parameters.</p>
+ * magnitudes, see {@link ObservableIslandSearch}. The section "Observability" of the state
+ * estimation documentation lists the measurements and the admittances that the analysis does not
+ * use.</p>
  *
  * @author Šime Pavlić {@literal <sime.pavlic at kickstage.com>}
  */
@@ -44,6 +36,8 @@ public final class ObservabilityAnalysis {
     private static final int ACTIVE = 0;
 
     private static final int REACTIVE = 1;
+
+    private final LfNetwork network;
 
     private final List<LfMeasurement> measurements;
 
@@ -76,6 +70,7 @@ public final class ObservabilityAnalysis {
     private final boolean[] used;
 
     private ObservabilityAnalysis(LfNetwork network, List<LfMeasurement> measurements) {
+        this.network = network;
         this.measurements = List.copyOf(measurements);
         int busCount = network.getBuses().size();
         connectedBranchIndex = new int[network.getBranches().size()];
@@ -139,18 +134,19 @@ public final class ObservabilityAnalysis {
     public static LfObservabilityResult analyse(LfNetwork network, List<LfMeasurement> measurements, boolean withCriticalMeasurements) {
         Objects.requireNonNull(network);
         Objects.requireNonNull(measurements);
-        ObservabilityAnalysis analysis = new ObservabilityAnalysis(network, measurements);
-        boolean[] busObservable = analysis.islandSearch.getNodeObservable();
-        List<LfObservabilityResult.Island> islands = toIslands(network.getBuses(), analysis.connectedBranches,
-                analysis.islandSearch.getIslandIndexOfNode(), busObservable);
+        return new ObservabilityAnalysis(network, measurements).buildResult(withCriticalMeasurements);
+    }
+
+    private LfObservabilityResult buildResult(boolean withCriticalMeasurements) {
+        boolean[] busObservable = islandSearch.getNodeObservable();
         List<String> unobservableBranchIds = new ArrayList<>();
-        for (int branchIndex = 0; branchIndex < analysis.bus1OfBranch.length; branchIndex++) {
-            if (!busObservable[analysis.bus1OfBranch[branchIndex]] || analysis.islandSearch.getBranchBetweenIslands()[branchIndex]) {
-                unobservableBranchIds.add(analysis.connectedBranches.get(branchIndex).getId());
+        for (int branchIndex = 0; branchIndex < bus1OfBranch.length; branchIndex++) {
+            if (!busObservable[bus1OfBranch[branchIndex]] || islandSearch.getBranchBetweenIslands()[branchIndex]) {
+                unobservableBranchIds.add(connectedBranches.get(branchIndex).getId());
             }
         }
-        return new LfObservabilityResult(network, islands, unobservableBranchIds, analysis.used,
-                withCriticalMeasurements ? analysis.findCriticalMeasurements() : null);
+        return new LfObservabilityResult(network, buildIslands(), unobservableBranchIds, used,
+                withCriticalMeasurements ? findCriticalMeasurements() : null);
     }
 
     private static boolean[] toMeasuredFlags(int[] measurementCounts) {
@@ -221,54 +217,52 @@ public final class ObservabilityAnalysis {
     /**
      * Builds the islands of the result from the islands of the search. An observable island is kept
      * as it is. Buses that are not observable and that are connected to each other form one island.
-     * The method also chooses the reference bus of each observable island.
      */
-    private static List<LfObservabilityResult.Island> toIslands(List<LfBus> buses, List<LfBranch> connectedBranches, int[] islandIndexOfBus,
-                                                                boolean[] busObservable) {
-        int busCount = buses.size();
-        // a disjoint-set structure over the buses: the buses of one island of the result have the same root
-        int[] parent = new int[busCount];
-        Arrays.setAll(parent, bus -> bus);
-        int[] firstBusOfIsland = new int[busCount];
-        Arrays.fill(firstBusOfIsland, -1);
-        for (int bus = 0; bus < busCount; bus++) {
-            if (busObservable[bus]) {
-                if (firstBusOfIsland[islandIndexOfBus[bus]] < 0) {
-                    firstBusOfIsland[islandIndexOfBus[bus]] = bus;
-                }
-                parent[bus] = firstBusOfIsland[islandIndexOfBus[bus]];
-            }
-        }
-        for (LfBranch branch : connectedBranches) {
-            int bus1 = branch.getBus1().getNum();
-            int bus2 = branch.getBus2().getNum();
-            if (!busObservable[bus1] && !busObservable[bus2]) {
-                parent[MeasurementForest.findRoot(parent, bus1)] = MeasurementForest.findRoot(parent, bus2);
-            }
-        }
-
+    private List<LfObservabilityResult.Island> buildIslands() {
+        int[] islandIndexOfBus = indexIslandsOfResult();
         List<List<LfBus>> busesOfIsland = new ArrayList<>();
-        int[] islandIndexOfRoot = new int[busCount];
-        Arrays.fill(islandIndexOfRoot, -1);
-        for (LfBus bus : buses) {
-            int root = MeasurementForest.findRoot(parent, bus.getNum());
-            if (islandIndexOfRoot[root] < 0) {
-                islandIndexOfRoot[root] = busesOfIsland.size();
+        for (int busNum = 0; busNum < islandIndexOfBus.length; busNum++) {
+            if (islandIndexOfBus[busNum] == busesOfIsland.size()) {
                 busesOfIsland.add(new ArrayList<>());
             }
-            busesOfIsland.get(islandIndexOfRoot[root]).add(bus);
+            busesOfIsland.get(islandIndexOfBus[busNum]).add(network.getBus(busNum));
         }
+        boolean[] busObservable = islandSearch.getNodeObservable();
         List<LfObservabilityResult.Island> islands = new ArrayList<>(busesOfIsland.size());
-        for (List<LfBus> islandBuses : busesOfIsland) {
-            boolean islandObservable = busObservable[islandBuses.get(0).getNum()];
-            String referenceBusId = null;
-            if (islandObservable) {
-                referenceBusId = islandBuses.stream().filter(LfBus::isReference).findFirst().orElse(islandBuses.get(0)).getId();
-            }
+        for (List<LfBus> buses : busesOfIsland) {
+            LfBus firstBus = buses.get(0);
+            boolean observable = busObservable[firstBus.getNum()];
+            // the reference bus of an observable island is its first bus that is a reference bus of the network, or else its first bus
+            String referenceBusId = observable ? buses.stream().filter(LfBus::isReference).findFirst().orElse(firstBus).getId() : null;
             islands.add(new LfObservabilityResult.Island(islands.size() + 1,
-                    islandObservable ? IslandStatus.OBSERVABLE : IslandStatus.NON_OBSERVABLE,
-                    islandBuses.stream().map(LfBus::getId).toList(), referenceBusId));
+                    observable ? IslandStatus.OBSERVABLE : IslandStatus.NON_OBSERVABLE,
+                    buses.stream().map(LfBus::getId).toList(), referenceBusId));
         }
         return islands;
+    }
+
+    /** Per bus, the index of its island in the result. The islands are numbered from 0, in the order of their first bus. */
+    private int[] indexIslandsOfResult() {
+        boolean[] busObservable = islandSearch.getNodeObservable();
+        int[] searchIslandOfBus = islandSearch.getIslandIndexOfNode();
+        DisjointSets islands = new DisjointSets(busObservable.length);
+        int[] firstBusOfSearchIsland = new int[busObservable.length];
+        Arrays.fill(firstBusOfSearchIsland, -1);
+        for (int bus = 0; bus < busObservable.length; bus++) {
+            if (busObservable[bus]) {
+                int firstBus = firstBusOfSearchIsland[searchIslandOfBus[bus]];
+                if (firstBus < 0) {
+                    firstBusOfSearchIsland[searchIslandOfBus[bus]] = bus;
+                } else {
+                    islands.union(bus, firstBus);
+                }
+            }
+        }
+        for (int branchIndex = 0; branchIndex < bus1OfBranch.length; branchIndex++) {
+            if (!busObservable[bus1OfBranch[branchIndex]] && !busObservable[bus2OfBranch[branchIndex]]) {
+                islands.union(bus1OfBranch[branchIndex], bus2OfBranch[branchIndex]);
+            }
+        }
+        return islands.indexSets();
     }
 }

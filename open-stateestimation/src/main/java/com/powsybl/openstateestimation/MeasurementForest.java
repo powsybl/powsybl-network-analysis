@@ -107,31 +107,14 @@ final class MeasurementForest {
 
     /** Adds every candidate that can be added, in order. Few augmenting paths are then needed. */
     private void growGreedily() {
-        int[] parent = new int[nodeCount];
-        Arrays.setAll(parent, node -> node);
+        DisjointSets trees = new DisjointSets(nodeCount);
         for (int candidate = 0; candidate < node1OfCandidate.length; candidate++) {
-            int root1 = findRoot(parent, node1OfCandidate[candidate]);
-            int root2 = findRoot(parent, node2OfCandidate[candidate]);
-            if (candidateOfQuantity[quantityOfCandidate[candidate]] < 0 && root1 != root2) {
-                parent[root1] = root2;
+            // the trees of the two ends are merged only when the quantity of the candidate is free
+            if (candidateOfQuantity[quantityOfCandidate[candidate]] < 0
+                    && trees.union(node1OfCandidate[candidate], node2OfCandidate[candidate])) {
                 add(candidate);
             }
         }
-    }
-
-    /** Finds the root of the set of a node in a disjoint-set structure, and compresses the path to it. */
-    static int findRoot(int[] parent, int node) {
-        int root = node;
-        while (parent[root] != root) {
-            root = parent[root];
-        }
-        int current = node;
-        while (parent[current] != root) {
-            int next = parent[current];
-            parent[current] = root;
-            current = next;
-        }
-        return root;
     }
 
     private void add(int candidate) {
