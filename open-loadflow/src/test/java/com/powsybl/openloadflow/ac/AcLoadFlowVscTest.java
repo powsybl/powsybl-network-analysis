@@ -254,6 +254,7 @@ class AcLoadFlowVscTest {
                 .withEnabled(true)
                 .add();
         VscConverterStation cs4 = network.getVscConverterStation("cs4");
+        cs4.getVoltageRegulation().setRegulating(false);
         cs4.newReactiveCapabilityCurve()
                 .beginPoint().setP(-0.2330).setMinQ(-6).setMaxQ(2).endPoint()
                 .beginPoint().setP(0).setMinQ(-1).setMaxQ(1).endPoint()
