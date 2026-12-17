@@ -14,8 +14,6 @@ import com.powsybl.iidm.network.regulation.RegulationMode;
 import com.powsybl.iidm.network.util.HvdcUtils;
 import com.powsybl.na.commons.PerUnit;
 import com.powsybl.na.network.*;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -24,8 +22,6 @@ import java.util.Optional;
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class LfVscConverterStationImpl extends AbstractLfGenerator implements LfVscConverterStation {
-
-    protected static final Logger LOGGER = LoggerFactory.getLogger(LfVscConverterStationImpl.class);
 
     private final Ref<VscConverterStation> stationRef;
 
@@ -44,10 +40,6 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
         // local control only
         if (station.isRegulatingWithMode(RegulationMode.VOLTAGE)) {
             setVoltageControl(station.getRegulatingTargetV(), station.getTerminal(), station.getRegulatingTerminal(), parameters, report);
-        }
-
-        if (station.isRegulatingWithMode(RegulationMode.REACTIVE_POWER_PER_ACTIVE_POWER)) {
-            LOGGER.warn("REACTIVE_POWER_PER_ACTIVE_POWER regulation mode is not supported for VscConverterStation {}, keeping with localTargetQ = {} MW", station.getId(), station.getLocalTargetQ());
         }
     }
 
