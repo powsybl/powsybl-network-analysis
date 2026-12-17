@@ -16,7 +16,6 @@ import com.powsybl.na.equations.ac.AcEquationType;
 import com.powsybl.na.equations.ac.AcVariableType;
 import com.powsybl.na.network.*;
 
-import java.util.List;
 import java.util.Objects;
 
 /**
@@ -34,30 +33,6 @@ public class AcTargetVector extends TargetVector<AcVariableType, AcEquationType>
             targetV -= slope * (bus.getLoadTargetQ() - bus.getGenerationTargetQ());
         }
         return targetV;
-    }
-
-    private static double getGeneratorReactivePowerDistributionTarget(LfNetwork network, int busNum) {
-        LfBus controllerBus = network.getBus(busNum);
-        double target = (controllerBus.getRemoteControlReactivePercent() - 1) * controllerBus.getTargetQ();
-        List<LfBus> mergedControllerBuses;
-        if (controllerBus.getGeneratorVoltageControl().isPresent()) {
-            mergedControllerBuses = controllerBus.getGeneratorVoltageControl().orElseThrow().getMergedControllerElements();
-        } else if (controllerBus.hasGeneratorReactivePowerControl()) {
-            mergedControllerBuses = controllerBus.getGeneratorReactivePowerControl().orElseThrow().getControllerBuses();
-        } else {
-            throw new PowsyblException("Controller bus '" + controllerBus.getId() + "' has no voltage or reactive remote control");
-        }
-        return updateReactivePowerDistributionTarget(target, controllerBus, mergedControllerBuses);
-    }
-
-    private static double updateReactivePowerDistributionTarget(double target, LfBus controllerBus, List<LfBus> controllerBuses) {
-        double updatedTarget = target;
-        for (LfBus otherControllerBus : controllerBuses) {
-            if (otherControllerBus != controllerBus) {
-                updatedTarget += controllerBus.getRemoteControlReactivePercent() * otherControllerBus.getTargetQ();
-            }
-        }
-        return updatedTarget;
     }
 
     private static double getReactivePowerControlTarget(LfBranch branch) {
@@ -118,7 +93,9 @@ public class AcTargetVector extends TargetVector<AcVariableType, AcEquationType>
                 break;
 
             case DISTR_Q:
-                targets[column] = getGeneratorReactivePowerDistributionTarget(network, elementNum);
+                // distribution equation is the reactive power balance of the controller bus, with a generation which is
+                // a share of the total reactive power of the control
+                targets[column] = network.getBus(elementNum).getTargetQ();
                 break;
 
             case ZERO_V:
@@ -151,7 +128,11 @@ public class AcTargetVector extends TargetVector<AcVariableType, AcEquationType>
                  BUS_TARGET_IY_NEGATIVE,
                  DC_BUS_TARGET_I,
                  DC_BUS_GROUND,
-                 ACDC_CONV_DC_DROOP:
+                 ACDC_CONV_DC_DROOP,
+                 BUS_TOTAL_Q_ZERO,
+                 BRANCH_TOTAL_Q_ZERO,
+                 BUS_COMMON_RHO_ZERO,
+                 BUS_COMMON_SHUNT_B_ZERO:
                 targets[column] = 0;
                 break;
 

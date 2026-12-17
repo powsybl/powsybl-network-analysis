@@ -13,4 +13,12 @@ package com.powsybl.na.equations;
 public interface StateVectorListener {
 
     void onStateUpdate();
+
+    /**
+     * Called when only some variables of the state vector have been updated. By default, it is processed as a full
+     * state update.
+     */
+    default void onStateVariablesUpdate(int[] variableNums) {
+        onStateUpdate();
+    }
 }

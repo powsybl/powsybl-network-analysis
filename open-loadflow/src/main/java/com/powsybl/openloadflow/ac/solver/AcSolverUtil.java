@@ -71,6 +71,13 @@ public final class AcSolverUtil {
                     network.getBranch(v.getElementNum()).setDummyQ(stateVector.get(v.getRow()));
                     break;
 
+                case BUS_TOTAL_Q,
+                     BRANCH_TOTAL_Q,
+                     BUS_COMMON_RHO,
+                     BUS_COMMON_SHUNT_B:
+                    // nothing to do
+                    break;
+
                 case DC_BUS_V:
                     network.getDcBus(v.getElementNum()).setV(stateVector.get(v.getRow()));
                     break;
