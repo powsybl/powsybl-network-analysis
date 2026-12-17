@@ -8,6 +8,7 @@
 package com.powsybl.openstateestimation;
 
 import com.powsybl.commons.PowsyblException;
+import com.powsybl.commons.report.ReportNode;
 import com.powsybl.math.matrix.Matrix;
 import com.powsybl.math.matrix.MatrixException;
 import com.powsybl.math.matrix.MatrixFactory;
@@ -38,6 +39,7 @@ import com.powsybl.openstateestimation.solver.WlsSolver;
 import com.powsybl.openstateestimation.solver.WlsSolverFactory;
 import com.powsybl.openstateestimation.solver.WlsSolverResult;
 import com.powsybl.openstateestimation.solver.WlsSolverStatus;
+import com.powsybl.openstateestimation.util.StateEstimationReports;
 import com.powsybl.stateestimation.StateEstimationParameters.UnobservablePolicy;
 import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
 import org.slf4j.Logger;
@@ -344,12 +346,16 @@ public class WlsStateEstimator {
         islandInProblem[island.number()] = true;
         WlsProblem islandProblem = formulate(islandInProblem);
         double[] start = equationSystem.getStateVector().get().clone();
-        WlsSolverResult solved = solverFactory.create(islandProblem, jacobian, parameters).run(network.getReportNode());
+        // with several observable islands, the iterations of an island are written under a line that gives its number
+        ReportNode reportNode = observability.getObservableIslandCount() > 1
+                ? StateEstimationReports.reportObservableIsland(network.getReportNode(), island.number(), island.busCount())
+                : network.getReportNode();
+        WlsSolverResult solved = solverFactory.create(islandProblem, jacobian, parameters).run(reportNode);
         int iterationCount = solved.iterations();
         boolean voltageResidualChanged = solved.status() == WlsSolverStatus.CONVERGED && makeVoltageMagnitudesPositive(island, islandProblem);
         if (voltageResidualChanged) {
             // the sign of the voltage magnitude changed at a bus with a voltage measurement, so the state is no longer a minimum
-            solved = solverFactory.create(islandProblem, jacobian, parameters).run(network.getReportNode());
+            solved = solverFactory.create(islandProblem, jacobian, parameters).run(reportNode);
             iterationCount += solved.iterations();
             if (solved.status() == WlsSolverStatus.CONVERGED) {
                 makeVoltageMagnitudesPositive(island, islandProblem);

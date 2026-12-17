@@ -17,7 +17,11 @@ import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
  */
 public final class StateEstimationReports {
 
+    private static final String BUS_COUNT = "busCount";
+
     private static final String COUNT = "count";
+
+    private static final String ISLAND_NUMBER = "islandNumber";
 
     private static final String STATUS = "status";
 
@@ -94,7 +98,7 @@ public final class StateEstimationReports {
         return reportNode.newReportNode()
                 .withMessageTemplate("olf.stateEstimationObservability")
                 .withUntypedValue("observableBusCount", observableBusCount)
-                .withUntypedValue("busCount", busCount)
+                .withUntypedValue(BUS_COUNT, busCount)
                 .withUntypedValue("observableIslandCount", observableIslandCount)
                 .withUntypedValue("unobservableBranchCount", unobservableBranchCount)
                 .withSeverity(fullyObservable ? TypedValue.INFO_SEVERITY : TypedValue.WARN_SEVERITY)
@@ -105,11 +109,20 @@ public final class StateEstimationReports {
         newCountReportNode(reportNode, "olf.stateEstimationMeasurementsNotUsed", count, TypedValue.WARN_SEVERITY).add();
     }
 
+    public static ReportNode reportObservableIsland(ReportNode reportNode, int islandNumber, int busCount) {
+        return reportNode.newReportNode()
+                .withMessageTemplate("olf.stateEstimationObservableIsland")
+                .withUntypedValue(ISLAND_NUMBER, islandNumber)
+                .withUntypedValue(BUS_COUNT, busCount)
+                .withSeverity(TypedValue.TRACE_SEVERITY)
+                .add();
+    }
+
     public static void reportIslandNotEstimated(ReportNode reportNode, int islandNumber, int busCount, String status, String statusText) {
         ReportNode islandNode = reportNode.newReportNode()
                 .withMessageTemplate("olf.stateEstimationIslandNotEstimated")
-                .withUntypedValue("islandNumber", islandNumber)
-                .withUntypedValue("busCount", busCount)
+                .withUntypedValue(ISLAND_NUMBER, islandNumber)
+                .withUntypedValue(BUS_COUNT, busCount)
                 .withUntypedValue(STATUS, status)
                 .withSeverity(TypedValue.WARN_SEVERITY)
                 .add();
