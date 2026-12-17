@@ -123,7 +123,7 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
     @Override
     public double getTargetQ() {
         // Check of reactive limits for targetQ of VSC is not supported (because minQ and maxQ can depend on AC emulation state which should be computed) so tanPhi mode is also not supported
-        return  Networks.zeroIfNan(getStation().isRegulating() ? getStation().getRegulatingTargetQ() : getStation().getLocalTargetQ()) / PerUnit.SB;
+        return Networks.zeroIfNan(getStation().isRegulating() ? getStation().getRegulatingTargetQ() : getStation().getLocalTargetQ()) / PerUnit.SB;
     }
 
     @Override
