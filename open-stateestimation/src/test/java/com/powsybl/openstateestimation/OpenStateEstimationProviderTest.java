@@ -376,7 +376,7 @@ class OpenStateEstimationProviderTest {
     }
 
     private static void invalidateMeasurements(Connectable<?> connectable) {
-        Measurements<?> measurements = (Measurements<?>) connectable.getExtensionByName(Measurements.NAME);
+        Measurements<?> measurements = TestMeasurements.measurementsOf(connectable);
         if (measurements != null) {
             measurements.getMeasurements().forEach(measurement -> measurement.setValid(false));
         }

@@ -259,6 +259,10 @@ class WlsStateEstimatorTest {
         assertTrue(result.getStatusText().isEmpty(), "an estimate that worked has nothing to explain");
     }
 
+    private static List<Status> islandStatuses(WlsResult result) {
+        return result.getIslandResults().stream().map(WlsResult.IslandResult::status).toList();
+    }
+
     private static WlsResult.BusResult busResult(WlsResult result, String busId) {
         return result.getBusResults().stream()
                 .filter(b -> b.busId().equals(busId))
@@ -648,31 +652,15 @@ class WlsStateEstimatorTest {
         for (LfBus bus : lfNetwork.getBuses()) {
             measurements.add(LfMeasurement.of(AcEquationType.BUS_TARGET_V, bus, 0, 0.004));
         }
-        int[] component = new int[lfNetwork.getBuses().size()];
-        for (int i = 0; i < component.length; i++) {
-            component[i] = i;
-        }
+        DisjointSets connectedBuses = new DisjointSets(lfNetwork.getBuses().size());
         for (LfBranch branch : lfNetwork.getBranches()) {
-            if (branch.getBus1() == null || branch.getBus2() == null) {
-                continue;
+            // a branch that closes a loop is skipped, because a loop flow adds no new angle
+            if (branch.getBus1() != null && branch.getBus2() != null
+                    && connectedBuses.union(branch.getBus1().getNum(), branch.getBus2().getNum())) {
+                measurements.add(LfMeasurement.of(AcEquationType.branchTargetP(TwoSides.ONE), branch, 0, 0.01));
             }
-            int end1 = rootOf(component, branch.getBus1().getNum());
-            int end2 = rootOf(component, branch.getBus2().getNum());
-            if (end1 == end2) {
-                continue; // the branch closes a loop, and a loop flow adds no new angle
-            }
-            component[end1] = end2;
-            measurements.add(LfMeasurement.of(AcEquationType.branchTargetP(TwoSides.ONE), branch, 0, 0.01));
         }
         return measurements;
-    }
-
-    private static int rootOf(int[] component, int bus) {
-        int root = bus;
-        while (component[root] != root) {
-            root = component[root];
-        }
-        return root;
     }
 
     @Test
@@ -1116,7 +1104,7 @@ class WlsStateEstimatorTest {
         WlsResult result = estimateFromFlat(twoIslandsWithAnOverflowingValueIn(1));
 
         assertEquals(List.of(Status.FAILED, Status.ESTIMATED),
-                result.getIslandResults().stream().map(WlsResult.IslandResult::status).toList(), "each island is solved separately");
+                islandStatuses(result), "each island is solved separately");
         assertEquals(Status.ESTIMATED, result.getStatus(), "the status is the status of the island with the most buses");
         assertTrue(result.getStatusText().contains("1 of 2 observable islands is not estimated"), result.getStatusText());
         assertFalse(result.getStatusText().contains("The result contains no island of this synchronous component"), result.getStatusText());
@@ -1136,7 +1124,7 @@ class WlsStateEstimatorTest {
         WlsResult result = estimateFromFlat(twoIslandsWithAnOverflowingValueIn(2));
 
         assertEquals(List.of(Status.ESTIMATED, Status.FAILED),
-                result.getIslandResults().stream().map(WlsResult.IslandResult::status).toList());
+                islandStatuses(result));
         assertEquals(Status.FAILED, result.getStatus(), "the status is the status of the island with the most buses");
         assertTrue(result.getStatusText().contains("1 of 2 observable islands is not estimated"), result.getStatusText());
         assertTrue(result.getStatusText().contains("The result contains no island of this synchronous component"), result.getStatusText());
@@ -1166,10 +1154,10 @@ class WlsStateEstimatorTest {
         WlsResult firstIslandFails = estimateFromFlat(moveOneMeasurement(measurements, 0, 1e300));
         WlsResult secondIslandFails = estimateFromFlat(moveOneMeasurement(measurements, 4, 1e300));
 
-        assertEquals(List.of(Status.FAILED, Status.ESTIMATED), firstIslandFails.getIslandResults().stream().map(WlsResult.IslandResult::status).toList());
+        assertEquals(List.of(Status.FAILED, Status.ESTIMATED), islandStatuses(firstIslandFails));
         assertEquals(Status.FAILED, firstIslandFails.getStatus());
         assertTrue(firstIslandFails.getBusResults().isEmpty());
-        assertEquals(List.of(Status.ESTIMATED, Status.FAILED), secondIslandFails.getIslandResults().stream().map(WlsResult.IslandResult::status).toList());
+        assertEquals(List.of(Status.ESTIMATED, Status.FAILED), islandStatuses(secondIslandFails));
         assertEquals(Status.ESTIMATED, secondIslandFails.getStatus());
         assertEquals(2, secondIslandFails.getBusResults().size());
         int secondIslandNumber = secondIslandFails.getIslandResults().get(1).islandNumber();
@@ -1234,7 +1222,7 @@ class WlsStateEstimatorTest {
         WlsResult result = estimator.estimate(new WlsParameters(1, 1e-6));
 
         assertEquals(List.of(Status.DID_NOT_CONVERGE, Status.ESTIMATED),
-                result.getIslandResults().stream().map(WlsResult.IslandResult::status).toList());
+                islandStatuses(result));
         assertEquals(Status.ESTIMATED, result.getStatus(), "an island that did not converge is not in the results, like an island that failed");
         assertTrue(result.getStatusText().contains("1 of 2 observable islands is not estimated"), result.getStatusText());
         assertTrue(result.getStatusText().contains("The maximum number of iterations was reached"), result.getStatusText());
