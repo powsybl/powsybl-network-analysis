@@ -66,13 +66,13 @@ public class LineSearchStateVectorScaling implements StateVectorScaling {
         if (lastTestResult != null) {
             double stepSize = 1;
             NewtonRaphsonStoppingCriteria.TestResult currentTestResult = testResult;
-            double[] x = null;
+            // state after the full step: the line search replaces the state array, so this one is kept unchanged
+            double[] x = stateVector.get();
             int iteration = 1;
+            // best trial step, kept if no trial step decreases the norm
+            double bestStepSize = 1;
+            NewtonRaphsonStoppingCriteria.TestResult bestTestResult = testResult;
             while (currentTestResult.getNorm() >= lastTestResult.getNorm() && iteration <= maxIteration) {
-                if (x == null) {
-                    x = stateVector.get();
-                }
-
                 // x(i+1) = x(i) - dx
                 // x(i) = x(i+1) + dx
                 // x(i+1)' = x(i) - dx * mu
@@ -89,7 +89,21 @@ public class LineSearchStateVectorScaling implements StateVectorScaling {
                 // and recompute new norm
                 currentTestResult = stoppingCriteria.test(equationVector.getArray(), equationSystem);
 
+                if (currentTestResult.getNorm() < bestTestResult.getNorm()) {
+                    bestTestResult = currentTestResult;
+                    bestStepSize = stepSize;
+                }
+
                 iteration++;
+            }
+            if (currentTestResult.getNorm() >= lastTestResult.getNorm() && bestStepSize != stepSize) {
+                // no trial step decreases the norm: keep the one that increases it the least
+                double[] newX = x.clone();
+                Vectors.plus(newX, lastDx, 1 - bestStepSize);
+                stateVector.set(newX);
+                equationVector.minus(targetVector);
+                currentTestResult = bestTestResult;
+                stepSize = bestStepSize;
             }
             lastTestResult = currentTestResult;
             LOGGER.debug("Step size: {}", stepSize);
