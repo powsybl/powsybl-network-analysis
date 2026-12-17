@@ -118,7 +118,7 @@ The default mode is `FORCED`.
 (param-lf-force-target-q-in-reactive-limits)=
 #### forceTargetQInReactiveLimits
 When PowSyBl Core [`useReactiveLimits`](inv:powsyblcore:*:*:#param-lf-use-reactive-limits) LoadFlow Parameter is set to `true`, this parameter is used to prioritize the reactive power limits over the input target Q when target Q is
-outside these limits. If set to `true`, if any generator has a target Q which is outside its reactive power limits (for its given target P), then its target Q
+outside these limits. If set to `true`, if any generator (or battery) has a target Q which is outside its reactive power limits (for its given target P), then its target Q
 is overridden by the value of the exceeded limit (minQ or maxQ).<br>
 The default value is `false`.
 

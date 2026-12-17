@@ -14,6 +14,8 @@ import com.powsybl.iidm.network.regulation.RegulationMode;
 import com.powsybl.iidm.network.util.HvdcUtils;
 import com.powsybl.na.commons.PerUnit;
 import com.powsybl.na.network.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -22,6 +24,8 @@ import java.util.Optional;
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class LfVscConverterStationImpl extends AbstractLfGenerator implements LfVscConverterStation {
+
+    protected static final Logger LOGGER = LoggerFactory.getLogger(LfVscConverterStationImpl.class);
 
     private final Ref<VscConverterStation> stationRef;
 
@@ -43,7 +47,7 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
         }
 
         if (station.isRegulatingWithMode(RegulationMode.REACTIVE_POWER_PER_ACTIVE_POWER)) {
-            setReactivePowerPerActivePowerControl(station.getVoltageRegulation().getSlope());
+            LOGGER.warn("REACTIVE_POWER_PER_ACTIVE_POWER regulation mode is not supported for VscConverterStation {}, keeping with localTargetQ = {} MW", station.getId(), station.getLocalTargetQ());
         }
     }
 
@@ -118,13 +122,8 @@ public class LfVscConverterStationImpl extends AbstractLfGenerator implements Lf
 
     @Override
     public double getTargetQ() {
-        double targetQ;
-        if (generatorControlType == GeneratorControlType.REACTIVE_POWER_PER_ACTIVE_POWER) {
-            targetQ = getTargetP() * tanPhi;
-        } else {
-            targetQ = Networks.zeroIfNan(getStation().isRegulating() ? getStation().getRegulatingTargetQ() : getStation().getLocalTargetQ()) / PerUnit.SB;
-        }
-        return checkIfWithinReactiveLimits(targetQ);
+        // Check of reactive limits for targetQ of VSC is not supported (because minQ and maxQ can depend on AC emulation state which should be computed) so tanPhi mode is also not supported
+        return  Networks.zeroIfNan(getStation().isRegulating() ? getStation().getRegulatingTargetQ() : getStation().getLocalTargetQ()) / PerUnit.SB;
     }
 
     @Override
