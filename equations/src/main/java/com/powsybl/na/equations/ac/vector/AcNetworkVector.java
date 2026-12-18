@@ -95,7 +95,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
         Arrays.fill(branchVector.v2Row, -1);
         Arrays.fill(branchVector.ph2Row, -1);
 
-        for (Variable<AcVariableType> v : equationSystem.getIndex().getSortedVariablesToFind()) {
+        for (Variable<AcVariableType> v : equationSystem.getIndex().getVariablesWithRow()) {
             int num = v.getElementNum();
             int row = v.getRow();
             switch (v.getType()) {
@@ -322,7 +322,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
 
     @Override
     public void onEquationIndexOrderChanged() {
-        // nothing to do
+        variablesInvalid = true;
     }
 
     @Override
@@ -339,7 +339,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
     @Override
     public void onStateVariablesUpdate(int[] variableNums) {
         updateVariables();
-        List<Variable<AcVariableType>> variables = equationSystem.getIndex().getSortedVariablesToFind();
+        List<Variable<AcVariableType>> variables = equationSystem.getIndex().getVariablesWithRow();
         for (int variableNum : variableNums) {
             if (!IGNORED_VARIABLE_TYPES.contains(variables.get(variableNum).getType())) {
                 updateNetworkState();

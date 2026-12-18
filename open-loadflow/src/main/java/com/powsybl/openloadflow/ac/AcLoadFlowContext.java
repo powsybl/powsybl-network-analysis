@@ -11,6 +11,7 @@ import com.powsybl.na.equations.EquationSystem;
 import com.powsybl.na.equations.EquationVector;
 import com.powsybl.na.equations.JacobianMatrix;
 import com.powsybl.na.equations.TargetVector;
+import com.powsybl.na.equations.ac.AcEquationSystemCreationParameters;
 import com.powsybl.na.equations.ac.AcEquationSystemCreator;
 import com.powsybl.na.equations.ac.AcEquationType;
 import com.powsybl.na.equations.ac.AcVariableType;
@@ -18,11 +19,15 @@ import com.powsybl.na.equations.ac.asym.AsymmetricalAcEquationSystemCreator;
 import com.powsybl.na.equations.ac.vector.AcVectorizedEquationSystemCreator;
 import com.powsybl.na.network.LfNetwork;
 import com.powsybl.openloadflow.lf.AbstractLoadFlowContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class AcLoadFlowContext extends AbstractLoadFlowContext<AcVariableType, AcEquationType, AcLoadFlowParameters> {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AcLoadFlowContext.class);
 
     private AcTargetVector targetVector;
 
@@ -45,16 +50,27 @@ public class AcLoadFlowContext extends AbstractLoadFlowContext<AcVariableType, A
     @Override
     public EquationSystem<AcVariableType, AcEquationType> getEquationSystem() {
         if (equationSystem == null) {
-            var creator = parameters.isAsymmetrical() ? new AsymmetricalAcEquationSystemCreator(network, parameters.getEquationSystemCreationParameters())
-                                                      : createAcEquationSystemCreator();
+            var creationParameters = getEquationSystemCreationParameters();
+            var creator = parameters.isAsymmetrical() ? new AsymmetricalAcEquationSystemCreator(network, creationParameters)
+                                                      : createAcEquationSystemCreator(creationParameters);
             equationSystem = creator.create();
         }
         return equationSystem;
     }
 
-    private AcEquationSystemCreator createAcEquationSystemCreator() {
-        return parameters.isVectorized() ? new AcVectorizedEquationSystemCreator(network, parameters.getEquationSystemCreationParameters())
-                                         : new AcEquationSystemCreator(network, parameters.getEquationSystemCreationParameters());
+    private AcEquationSystemCreationParameters getEquationSystemCreationParameters() {
+        var creationParameters = parameters.getEquationSystemCreationParameters();
+        if (creationParameters.isFixedJacobian() && !parameters.getSolverFactory().isFixedJacobianSupported()) {
+            LOGGER.warn("Fixed Jacobian matrix is not supported by solver '{}', a classical one is used",
+                    parameters.getSolverFactory().getName());
+            return new AcEquationSystemCreationParameters(creationParameters.isForceA1Var(), false);
+        }
+        return creationParameters;
+    }
+
+    private AcEquationSystemCreator createAcEquationSystemCreator(AcEquationSystemCreationParameters creationParameters) {
+        return parameters.isVectorized() ? new AcVectorizedEquationSystemCreator(network, creationParameters)
+                                         : new AcEquationSystemCreator(network, creationParameters);
     }
 
     @Override

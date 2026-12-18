@@ -112,7 +112,7 @@ class LUDecompositionTest {
 
         LfBus bus = network.getBus(0);
 
-        EquationSystem<AcVariableType, AcEquationType> equationSystem = new EquationSystem<>(AcEquationType.class, network);
+        EquationSystem<AcVariableType, AcEquationType> equationSystem = EquationSystem.create(AcEquationType.class, network);
         equationSystem.createEquation(bus.getNum(), AcEquationType.BUS_TARGET_V).addTerm(equationSystem.getVariable(bus.getNum(), AcVariableType.BUS_V).createTerm())
                 .setActive(true);
 

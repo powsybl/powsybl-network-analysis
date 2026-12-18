@@ -170,7 +170,7 @@ public class DcEquationSystemCreator {
     }
 
     public EquationSystem<DcVariableType, DcEquationType> create(boolean withListener) {
-        EquationSystem<DcVariableType, DcEquationType> equationSystem = new EquationSystem<>(DcEquationType.class, network);
+        EquationSystem<DcVariableType, DcEquationType> equationSystem = EquationSystem.create(DcEquationType.class, network);
 
         createBuses(equationSystem);
         createBranches(equationSystem);

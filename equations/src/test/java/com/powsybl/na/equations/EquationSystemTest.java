@@ -52,7 +52,7 @@ class EquationSystemTest {
         LfNetwork network = lfNetworks.get(0);
 
         LfBus bus = network.getBus(0);
-        EquationSystem<AcVariableType, AcEquationType> equationSystem = new EquationSystem<>(AcEquationType.class, network);
+        EquationSystem<AcVariableType, AcEquationType> equationSystem = EquationSystem.create(AcEquationType.class, network);
         equationSystem.addListener(new EquationSystemListener<>() {
             @Override
             public void onEquationChange(SingleEquation<AcVariableType, AcEquationType> equation, EquationEventType eventType) {

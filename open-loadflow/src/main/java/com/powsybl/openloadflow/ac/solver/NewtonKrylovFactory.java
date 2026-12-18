@@ -28,6 +28,11 @@ public class NewtonKrylovFactory implements AcSolverFactory {
     public static final String NAME = "NEWTON_KRYLOV";
 
     @Override
+    public boolean isFixedJacobianSupported() {
+        return true;
+    }
+
+    @Override
     public String getName() {
         return NAME;
     }
