@@ -720,7 +720,7 @@ It does not change the result of the calculation. It is taken into account only 
 - [`asymmetrical`](#asymmetrical) is `false`,
 - the network does not contain any detailed AC/DC converter or DC bus (see [`acDcNetwork`](#acdcnetwork)).
 
-Otherwise the usual Jacobian matrix is silently used.
+Otherwise the usual Jacobian matrix is used and a warning is logged.
 
 The default value is `false`.
 

@@ -216,13 +216,15 @@ does not depend on the equations that are active anymore:
   all the equations it is paired with are inactive too: its row and its column are kept, with only an identity element at
   the diagonal.
 
-The matrix is then only rebuilt when equations are created or removed, which is far less frequent (when the reactive
-power distribution equations of a shared voltage control have to be recreated for instance). In all the other cases only
-its values are updated and the LU decomposition is updated incrementally: the symbolic part is reused, and the pivots
-too as long as they are numerically stable enough.
+The matrix is then only rebuilt when equations are created or removed, or when a term is added to an existing equation,
+which is far less frequent: this happens when a zero impedance network is split or merged by the opening or the closing
+of a zero impedance branch (the distribution equations of its voltage controls are recreated), or when a bus becomes the
+reference bus for the first time. In all the other cases only its values are updated and the LU decomposition is updated
+incrementally: the symbolic part is reused, and the pivots too as long as they are numerically stable enough.
 
 Equations and variables are paired as follows, a variable and the equations it is paired with being always attached to
-the same element (except for a phase control, where they are attached to the controller and to the controlled branch):
+the same element (except for a phase control, where they are attached to the controller and to the controlled branch,
+and for the angle target of a reference bus which is not a slack bus, see below):
 
 | Variable | Paired equations (only one is active at a time) |
 |---|---|
@@ -240,12 +242,13 @@ the same element (except for a phase control, where they are attached to the con
 This is where the model of [shared remote voltage controls](#shared-remote-voltage-control) is needed: as the equations
 of a control are always switched by pair on the same element, each of them has an alternative to share its column with.
 
-The voltage target of a bus is the only equation that is paired with several variables, because the variable it
+The voltage target of a bus is paired with several variables, because the variable it
 determines depends on the equipment that is holding the voltage: the voltage magnitude of the bus for a local control,
 or the total reactive power, the common ratio or the common susceptance of the control for the other ones. Its non-zero
-elements are part of each of these columns, and it fills the one which is not used by another active equation. In the
-same way, the angle target of a reference bus which is not a slack bus fills the column of the angle of the first slack
-bus, which has no active power balance.
+elements are part of each of these columns, and it fills the one which is not used by another active equation. The
+only other equation in this case is the angle target of a reference bus which is not a slack bus: as the angle of this
+bus is already determined by its active power balance, it fills the column of the angle of the first slack bus, which
+has no active power balance.
 
 ## DC flows computing
 
