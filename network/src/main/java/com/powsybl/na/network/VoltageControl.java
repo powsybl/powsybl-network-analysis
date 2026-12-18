@@ -148,7 +148,7 @@ public class VoltageControl<T extends LfElement> extends Control {
     private static void addMainVoltageControls(List<VoltageControl<?>> voltageControls, LfBus bus) {
         if (bus.isVoltageControlled()) {
             for (VoltageControl<?> vc : bus.getVoltageControls()) {
-                if (vc.isDisabled() || vc.getMergeStatus() == MergeStatus.DEPENDENT) {
+                if (vc.getControlledBus() != bus || vc.isDisabled() || vc.getMergeStatus() == MergeStatus.DEPENDENT) {
                     continue;
                 }
                 voltageControls.add(vc);

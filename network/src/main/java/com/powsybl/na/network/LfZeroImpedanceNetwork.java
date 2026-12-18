@@ -162,6 +162,9 @@ public class LfZeroImpedanceNetwork {
         for (LfBus zb : graph.vertexSet()) { // all enabled by design
             if (zb.isVoltageControlled()) {
                 for (VoltageControl<?> vc : zb.getVoltageControls()) {
+                    if (vc.getControlledBus() != zb) {
+                        continue; // remote control of another bus, zb is only one of its controllers
+                    }
                     voltageControlsByType.computeIfAbsent(vc.getType(), k -> new ArrayList<>())
                             .add(vc);
                     vc.getMergedDependentVoltageControls().clear();
