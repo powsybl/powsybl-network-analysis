@@ -32,13 +32,17 @@ public class JacobianMatrixFastDecoupled
 
     private final boolean isPhiSystem;
 
+    private final boolean seriesReactanceOnly;
+
     public JacobianMatrixFastDecoupled(EquationSystem<AcVariableType, AcEquationType> equationSystem,
                                        MatrixFactory matrixFactory,
                                        int rangeIndex,
-                                       boolean isPhiSystem) {
+                                       boolean isPhiSystem,
+                                       FastDecoupledVersion version) {
         super(equationSystem, matrixFactory);
         this.rangeIndex = rangeIndex;
         this.isPhiSystem = isPhiSystem;
+        this.seriesReactanceOnly = version.isSeriesReactanceOnly(isPhiSystem);
     }
 
     @Override
@@ -100,26 +104,26 @@ public class JacobianMatrixFastDecoupled
             // Converting EquationTermArrayElement to corresponding fast decoupled term
             return switch (termArrayElement.getEvaluator()) {
                 case ClosedBranchSide1ActiveFlowEquationTermArrayEvaluator closedP1Evaluator ->
-                    new ClosedBranchSide1ActiveFlowFastDecoupledEquationTerm(closedP1Evaluator, termArrayElement.termElementNum);
+                    new ClosedBranchSide1ActiveFlowFastDecoupledEquationTerm(closedP1Evaluator, termArrayElement.termElementNum, seriesReactanceOnly);
                 case ClosedBranchSide2ActiveFlowEquationTermArrayEvaluator closedP2Evaluator ->
-                    new ClosedBranchSide2ActiveFlowFastDecoupledEquationTerm(closedP2Evaluator, termArrayElement.termElementNum);
+                    new ClosedBranchSide2ActiveFlowFastDecoupledEquationTerm(closedP2Evaluator, termArrayElement.termElementNum, seriesReactanceOnly);
                 case ClosedBranchSide1ReactiveFlowEquationTermArrayEvaluator closedQ1Evaluator ->
-                    new ClosedBranchSide1ReactiveFlowFastDecoupledEquationTerm(closedQ1Evaluator, termArrayElement.termElementNum);
+                    new ClosedBranchSide1ReactiveFlowFastDecoupledEquationTerm(closedQ1Evaluator, termArrayElement.termElementNum, seriesReactanceOnly);
                 case ClosedBranchSide2ReactiveFlowEquationTermArrayEvaluator closedQ2Evaluator ->
-                    new ClosedBranchSide2ReactiveFlowFastDecoupledEquationTerm(closedQ2Evaluator, termArrayElement.termElementNum);
+                    new ClosedBranchSide2ReactiveFlowFastDecoupledEquationTerm(closedQ2Evaluator, termArrayElement.termElementNum, seriesReactanceOnly);
                 case null, default -> throw new IllegalStateException("Unexpected term array class: " + term.getClass());
             };
         }
         return switch (term) {
             // Converting SingleEquationTerm to corresponding fast decoupled term
             case ClosedBranchSide1ActiveFlowEquationTerm typedTerm ->
-                new ClosedBranchSide1ActiveFlowFastDecoupledEquationTerm(typedTerm);
+                new ClosedBranchSide1ActiveFlowFastDecoupledEquationTerm(typedTerm, seriesReactanceOnly);
             case ClosedBranchSide2ActiveFlowEquationTerm typedTerm ->
-                new ClosedBranchSide2ActiveFlowFastDecoupledEquationTerm(typedTerm);
+                new ClosedBranchSide2ActiveFlowFastDecoupledEquationTerm(typedTerm, seriesReactanceOnly);
             case ClosedBranchSide1ReactiveFlowEquationTerm typedTerm ->
-                new ClosedBranchSide1ReactiveFlowFastDecoupledEquationTerm(typedTerm);
+                new ClosedBranchSide1ReactiveFlowFastDecoupledEquationTerm(typedTerm, seriesReactanceOnly);
             case ClosedBranchSide2ReactiveFlowEquationTerm typedTerm ->
-                new ClosedBranchSide2ReactiveFlowFastDecoupledEquationTerm(typedTerm);
+                new ClosedBranchSide2ReactiveFlowFastDecoupledEquationTerm(typedTerm, seriesReactanceOnly);
             case OpenBranchSide1ReactiveFlowEquationTerm typedTerm ->
                 new OpenBranchSide1ReactiveFlowFastDecoupledEquationTerm(typedTerm);
             case OpenBranchSide2ReactiveFlowEquationTerm typedTerm ->

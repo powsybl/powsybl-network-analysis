@@ -700,6 +700,18 @@ AC load flow solver engine. Currently, it can be one of:
 
 The default value is `NEWTON_RAPHSON`.
 
+(param-lf-fast-decoupled-version)=
+#### fastDecoupledVersion
+Only applies if [`acSolverType`](#acsolvertype) is `FAST_DECOUPLED`: how the series impedance of branches is modeled in the
+phase matrix (first letter) and in the magnitude matrix (second letter), "B" for the full series susceptance x / (r² + x²),
+"X" for 1 / x. It can be one of:
+- `XB`: 1 / x for phases, full susceptance for magnitudes. Recommended for all networks: usually the fewest iterations, and tolerates branches with a high R/X ratio;
+- `BX`: full susceptance for phases, 1 / x for magnitudes. Also tolerates high R/X branches; an alternative to try if `XB` does not converge;
+- `BB`: full susceptance in both matrices. Slower, and a single branch with a high R/X ratio can prevent convergence.
+
+See [`Fast-Decoupled versions`](../detailed_models_description/equations.md#versions) for when to use each.
+The default value is `XB`.
+
 ### TransformerVoltageControl
 (param-lf-generator-voltage-control-min-nominal-voltage)=
 #### generatorVoltageControlMinNominalVoltage

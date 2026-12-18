@@ -24,12 +24,13 @@ import static com.powsybl.na.network.PiModel.A2;
 public class ClosedBranchSide1ActiveFlowFastDecoupledEquationTerm
     extends AbstractClosedBranchAcFlowFastDecoupledEquationTerm<ClosedBranchSide1ActiveFlowEquationTerm, ClosedBranchSide1ActiveFlowEquationTermArrayEvaluator> {
 
-    public ClosedBranchSide1ActiveFlowFastDecoupledEquationTerm(ClosedBranchSide1ActiveFlowEquationTerm closedBranchSide1ActiveFlowEquationTerm) {
-        super(closedBranchSide1ActiveFlowEquationTerm);
+    public ClosedBranchSide1ActiveFlowFastDecoupledEquationTerm(ClosedBranchSide1ActiveFlowEquationTerm closedBranchSide1ActiveFlowEquationTerm, boolean seriesReactanceOnly) {
+        super(closedBranchSide1ActiveFlowEquationTerm, seriesReactanceOnly);
     }
 
-    public ClosedBranchSide1ActiveFlowFastDecoupledEquationTerm(ClosedBranchSide1ActiveFlowEquationTermArrayEvaluator closedBranchSide1ActiveFlowEvaluator, int branchNum) {
-        super(closedBranchSide1ActiveFlowEvaluator, branchNum);
+    public ClosedBranchSide1ActiveFlowFastDecoupledEquationTerm(ClosedBranchSide1ActiveFlowEquationTermArrayEvaluator closedBranchSide1ActiveFlowEvaluator, int branchNum,
+            boolean seriesReactanceOnly) {
+        super(closedBranchSide1ActiveFlowEvaluator, branchNum, seriesReactanceOnly);
     }
 
     protected static double theta1FastDecoupled(double ksi, double a1) {

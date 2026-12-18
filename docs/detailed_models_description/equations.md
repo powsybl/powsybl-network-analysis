@@ -231,6 +231,30 @@ Regarding state vector scaling, the Fast-Decoupled uses both personalized max vo
 Without these routines, the algorithm struggles to converge on realistic large networks, as it has a simplified vision of the impact of the system variables.
 Note that [`stateVectorScalingMode`](../loadflow/parameters.md#statevectorscalingmode) is not taken into account.
 
+### Versions: XB, BX, BB
+The decoupling assumes that, on every branch, active power flows mostly depend on voltage phases and reactive power flows on
+voltage magnitudes. This holds when the branch resistance is small compared to its reactance (R/X well below 1). On a branch
+with R/X above 1, the dependencies are reversed: active power depends mostly on voltage magnitudes, reactive power on phases.
+
+The two matrices can model the series impedance of branches in two ways: with the full series susceptance x / (r² + x²),
+written "B", or with 1 / x, neglecting the resistance, written "X". The [`fastDecoupledVersion`](../loadflow/parameters.md#fastdecoupledversion)
+parameter selects one model for the phase matrix (first letter) and one for the magnitude matrix (second letter):
+- `XB` (default), the original version of Stott and Alsac: 1 / x in the phase matrix, full susceptance in the magnitude matrix.
+  It is the recommended version for all networks: it usually needs the fewest iterations, and it tolerates branches with a high
+  R/X ratio, which are common in sub-transmission networks (150 kV and below) and on short lines and cables.
+- `BX`, the version of van Amerongen: full susceptance in the phase matrix, 1 / x in the magnitude matrix. It also tolerates high
+  R/X branches, usually with a few more iterations than `XB`. It is an alternative to try if `XB` does not converge.
+- `BB`: full susceptance in both matrices. It converges more slowly than the two other versions, and a single branch with a high
+  R/X ratio can prevent convergence. It is kept for comparison with older Open Load Flow versions, which used it.
+
+No version is robust to every network: a branch with both a very high R/X ratio (several tens) and a very low impedance can make
+all of them fail, as it reverses the dependencies on which the decoupling relies at its buses. Use the Newton-Raphson solver for
+such networks.
+
+With `XB` and `BX`, an almost purely resistive branch (reactance below a millionth of its impedance) keeps the full series
+susceptance, as 1 / x would be unbounded. A negative reactance, as on a series capacitor or a leg of a three-winding transformer
+star model, keeps its sign.
+
 ### Limitations
 The current implemented version cannot compute when one of the following parameter is activated:
 - [`asymmetrical`](../loadflow/parameters.md#asymmetrical),
