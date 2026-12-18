@@ -45,7 +45,7 @@ class JacobianMatrixTest {
      * equations than there are voltages and angles to find.
      */
     private EquationSystem<AcVariableType, AcEquationType> createOverDeterminedSystem() {
-        EquationSystem<AcVariableType, AcEquationType> equationSystem = new EquationSystem<>(AcEquationType.class, lfNetwork);
+        EquationSystem<AcVariableType, AcEquationType> equationSystem = EquationSystem.create(AcEquationType.class, lfNetwork);
         for (LfBranch branch : lfNetwork.getBranches()) {
             LfBus bus1 = branch.getBus1();
             LfBus bus2 = branch.getBus2();

@@ -1349,8 +1349,8 @@ public class AcEquationSystemCreator {
             fixedJacobian = false;
         }
         EquationSystem<AcVariableType, AcEquationType> equationSystem = fixedJacobian
-                ? new EquationSystem<>(AcEquationType.class, network, new AcVariablePairing(network))
-                : new EquationSystem<>(AcEquationType.class, network);
+                ? EquationSystem.createWithFixedIndex(AcEquationType.class, network, new AcVariablePairing(network))
+                : EquationSystem.create(AcEquationType.class, network);
         create(equationSystem);
         return equationSystem;
     }

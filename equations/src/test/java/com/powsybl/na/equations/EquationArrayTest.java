@@ -30,7 +30,7 @@ class EquationArrayTest {
     protected CommonTestConfig commonTestConfig = new CommonTestConfig();
 
     private EquationSystem<AcVariableType, AcEquationType> createEquationSystem(LfNetwork lfNetwork) {
-        EquationSystem<AcVariableType, AcEquationType> equationSystem = new EquationSystem<>(AcEquationType.class, lfNetwork);
+        EquationSystem<AcVariableType, AcEquationType> equationSystem = EquationSystem.create(AcEquationType.class, lfNetwork);
         for (LfBus bus : lfNetwork.getBuses()) {
             equationSystem.createEquation(bus, AcEquationType.BUS_TARGET_P);
         }
@@ -47,7 +47,7 @@ class EquationArrayTest {
     }
 
     private EquationSystem<AcVariableType, AcEquationType> createEquationSystemUsingArrayEquations(LfNetwork lfNetwork) {
-        EquationSystem<AcVariableType, AcEquationType> equationSystem = new EquationSystem<>(AcEquationType.class, lfNetwork);
+        EquationSystem<AcVariableType, AcEquationType> equationSystem = EquationSystem.create(AcEquationType.class, lfNetwork);
         VariableSet<AcVariableType> variableSet = equationSystem.getVariableSet();
         AcEquationSystemCreationParameters creationParameters = new AcEquationSystemCreationParameters();
         AcNetworkVector networkVector = new AcNetworkVector(lfNetwork, equationSystem, creationParameters);

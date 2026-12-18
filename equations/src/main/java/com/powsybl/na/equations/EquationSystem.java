@@ -18,12 +18,13 @@ import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
-public class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> {
+public final class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> {
 
     private final Map<Pair<Integer, E>, SingleEquation<V, E>> equations = new HashMap<>();
 
@@ -43,26 +44,31 @@ public class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     private final EquationSystemIndex<V, E> index;
 
-    public EquationSystem(Class<E> equationClass, LfElementContainer elementContainer) {
-        this(equationClass, elementContainer, new VariableSet<>());
+    private EquationSystem(Class<E> equationClass, LfElementContainer elementContainer,
+                           Function<EquationSystem<V, E>, EquationSystemIndex<V, E>> indexFactory) {
+        this.elementContainer = Objects.requireNonNull(elementContainer);
+        variableSet = new VariableSet<>();
+        equationArrays = new EnumMap<>(equationClass);
+        // has to be created last, as the index needs a reference to this equation system
+        index = indexFactory.apply(this);
     }
 
-    public EquationSystem(Class<E> equationClass, LfElementContainer elementContainer, VariableSet<V> variableSet) {
-        this.elementContainer = Objects.requireNonNull(elementContainer);
-        this.variableSet = Objects.requireNonNull(variableSet);
-        index = new EquationSystemIndex<>(this);
-        equationArrays = new EnumMap<>(equationClass);
+    /**
+     * Create an equation system with a classical index, rebuilt when equations are activated or deactivated.
+     */
+    public static <V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> EquationSystem<V, E> create(
+            Class<E> equationClass, LfElementContainer elementContainer) {
+        return new EquationSystem<>(equationClass, elementContainer, EquationSystemIndex::new);
     }
 
     /**
      * Create an equation system with a fixed index (see {@link FixedEquationSystemIndex}), so that the Jacobian
      * matrix keeps the same structure when equations are activated or deactivated.
      */
-    public EquationSystem(Class<E> equationClass, LfElementContainer elementContainer, VariablePairing<V, E> variablePairing) {
-        this.elementContainer = Objects.requireNonNull(elementContainer);
-        this.variableSet = new VariableSet<>();
-        index = new FixedEquationSystemIndex<>(this, Objects.requireNonNull(variablePairing));
-        equationArrays = new EnumMap<>(equationClass);
+    public static <V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> EquationSystem<V, E> createWithFixedIndex(
+            Class<E> equationClass, LfElementContainer elementContainer, VariablePairing<V, E> variablePairing) {
+        Objects.requireNonNull(variablePairing);
+        return new EquationSystem<>(equationClass, elementContainer, es -> new FixedEquationSystemIndex<>(es, variablePairing));
     }
 
     /**
