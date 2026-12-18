@@ -86,7 +86,7 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
 
     @Override
     public String getVersion() {
-        return new PowsyblOpenLoadFlowVersion().getMavenProjectVersion();
+        return new PowsyblNetworkAnalysisVersion().getMavenProjectVersion();
     }
 
     private void updateAcState(Network network, LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt,
@@ -289,7 +289,7 @@ public class OpenLoadFlowProvider implements LoadFlowProvider {
         LoadFlowParameters parameters = Objects.requireNonNull(loadFlowRunParameters.getLoadFlowParameters());
         ReportNode reportNode = Objects.requireNonNull(loadFlowRunParameters.getReportNode());
 
-        LOGGER.info("Version: {}", new PowsyblOpenLoadFlowVersion());
+        LOGGER.info("Version: {}", new PowsyblNetworkAnalysisVersion());
 
         ReportNode lfReportNode = LfReports.createLoadFlowReporter(reportNode, network.getId());
 

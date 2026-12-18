@@ -35,7 +35,7 @@ import com.powsybl.loadflow.json.LoadFlowParametersJsonModule;
 import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.math.matrix.SparseMatrixFactory;
 import com.powsybl.na.commons.DebugUtil;
-import com.powsybl.na.commons.PowsyblOpenLoadFlowVersion;
+import com.powsybl.na.commons.PowsyblNetworkAnalysisVersion;
 import com.powsybl.na.graph.GraphConnectivityFactory;
 import com.powsybl.na.graph.dtree.DTreeGraphConnectivityFactory;
 import com.powsybl.na.network.LfBranch;
@@ -102,7 +102,7 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
 
     @Override
     public String getVersion() {
-        return new PowsyblOpenLoadFlowVersion().getMavenProjectVersion();
+        return new PowsyblNetworkAnalysisVersion().getMavenProjectVersion();
     }
 
     @Override
@@ -150,7 +150,7 @@ public class OpenSensitivityAnalysisProvider implements SensitivityAnalysisProvi
                  ComputationManager computationManager,
                  ReportNode reportNode) throws ExecutionException {
 
-        LOGGER.info("Version: {}", new PowsyblOpenLoadFlowVersion());
+        LOGGER.info("Version: {}", new PowsyblNetworkAnalysisVersion());
 
         LoadFlowParameters loadFlowParameters = sensitivityAnalysisParameters.getLoadFlowParameters();
         OpenLoadFlowParameters loadFlowParametersExt = OpenLoadFlowParameters.get(loadFlowParameters);
