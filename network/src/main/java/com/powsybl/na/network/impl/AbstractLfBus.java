@@ -338,7 +338,9 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
     @Override
     public void setGeneratorVoltageControlEnabledAndRecomputeTargetQ(boolean generatorVoltageControlEnabled) {
         setGeneratorVoltageControlEnabled(generatorVoltageControlEnabled);
-        invalidateGenerationTargetQ();
+        // using setGeneratorVoltageControlEnabledAndRecomputeTargetQ is the only way to unfreeze generationTargetQ
+        isGenerationTargetQFrozen = false;
+        recomputeGenerationTargetQ();
     }
 
     @Override
@@ -395,7 +397,7 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
         if (generator.hasReactivePowerPerActivePowerControl()) {
             this.hasTargetQDependingOnTargetP = true;
         }
-        invalidateGenerationTargetQ();
+        recomputeGenerationTargetQ();
     }
 
     void addGenerator(Generator generator, LfNetworkParameters parameters, LfNetworkLoadingReport report) {
@@ -465,15 +467,15 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
     @Override
     public void invalidateGenerationTargetP() {
         generationTargetP = null;
-        if (hasTargetQDependingOnTargetP && !isGenerationTargetQFrozen) {
-            invalidateGenerationTargetQ();
+        if (hasTargetQDependingOnTargetP) {
+            recomputeGenerationTargetQ();
         }
     }
 
-    private void invalidateGenerationTargetQ() {
-        // If generationTargetQ was frozen, it is now freed. generationTargetQ is computed according to its definition in getGenerationTargetQ()
+    private void recomputeGenerationTargetQ() {
+        // Invalidating generationTargetQ to compute it according to its definition in getGenerationTargetQ()
         invalidatedGenerationTargetQ = true;
-        isGenerationTargetQFrozen = false;
+        updateGenerationTargetQ();
     }
 
     @Override
@@ -487,29 +489,32 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
         return generationTargetP;
     }
 
-    private void updateGenerationTargetQ(double newGenerationTargetQ, double oldGenerationTargetQ) {
+    private void setGenerationTargetQ(double newGenerationTargetQ) {
         if (Double.isNaN(newGenerationTargetQ)) {
             throw new PowsyblException("Cannot set generationTargetQ with NaN value");
         }
-        if (!Double.isNaN(oldGenerationTargetQ) && newGenerationTargetQ != oldGenerationTargetQ) { // Call listeners if updating an old value
+        if (!Double.isNaN(this.generationTargetQ) && newGenerationTargetQ != this.generationTargetQ) { // Call listeners if updating an old value
             for (LfNetworkListener listener : network.getListeners()) {
-                listener.onGenerationReactivePowerTargetChange(this, oldGenerationTargetQ, newGenerationTargetQ);
+                listener.onGenerationReactivePowerTargetChange(this, this.generationTargetQ, newGenerationTargetQ);
             }
         }
         this.generationTargetQ = newGenerationTargetQ;
         invalidatedGenerationTargetQ = false;
     }
 
+    private void updateGenerationTargetQ() {
+        if (invalidatedGenerationTargetQ && !isGenerationTargetQFrozen) {
+            setGenerationTargetQ(getGenerators().stream()
+                    .filter(g -> g.getGeneratorControlType() != LfGenerator.GeneratorControlType.VOLTAGE && !g.isDisabled())
+                    .mapToDouble(LfGenerator::getTargetQ)
+                    .filter(d -> !Double.isNaN(d))
+                    .sum());
+        }
+    }
+
     @Override
     public double getGenerationTargetQ() {
-        if (invalidatedGenerationTargetQ) {
-            updateGenerationTargetQ(getGenerators().stream()
-                        .filter(g -> g.getGeneratorControlType() != LfGenerator.GeneratorControlType.VOLTAGE && !g.isDisabled())
-                        .mapToDouble(LfGenerator::getTargetQ)
-                        .filter(d -> !Double.isNaN(d))
-                        .sum(),
-                    this.generationTargetQ);
-        }
+        updateGenerationTargetQ();
         return generationTargetQ;
     }
 
@@ -517,13 +522,20 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
     public void freezeGenerationTargetQAndDisableGeneratorVoltageControl(double generationTargetQ) {
         // This is only used in case of PV bus switched to PQ bus
         setGeneratorVoltageControlEnabled(false);
-        updateGenerationTargetQ(generationTargetQ, this.generationTargetQ);
+        setGenerationTargetQ(generationTargetQ);
         isGenerationTargetQFrozen = true;
     }
 
     @Override
     public boolean isGenerationTargetQFrozen() {
         return isGenerationTargetQFrozen;
+    }
+
+    @Override
+    public void updateControlsReactiveKeys() {
+        getGeneratorVoltageControl().ifPresent(GeneratorVoltageControl::updateReactiveKeys);
+        getGeneratorReactivePowerControl().ifPresent(GeneratorReactivePowerControl::updateReactiveKeys);
+        recomputeGenerationTargetQ();
     }
 
     @Override

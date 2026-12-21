@@ -80,6 +80,13 @@ public class BusState extends BusDcState {
         element.setAngle(angle);
         element.setV(voltage);
         element.setGeneratorVoltageControlEnabledAndRecomputeTargetQ(voltageControlEnabled);
+        element.getGenerators().stream()
+                .filter(g -> generatorsControlType.get(g.getId()) != g.getGeneratorControlType())
+                .forEach(g -> {
+                    g.setGeneratorControlType(generatorsControlType.get(g.getId()));
+                    //g.getBus().getGeneratorVoltageControl().ifPresent(GeneratorVoltageControl::updateReactiveKeys);
+                    //g.getBus().getGeneratorReactivePowerControl().ifPresent(GeneratorReactivePowerControl::updateReactiveKeys);
+                });
         if (isGenerationTargetQFrozen) {
             element.freezeGenerationTargetQAndDisableGeneratorVoltageControl(generationTargetQ);
         }
@@ -102,7 +109,6 @@ public class BusState extends BusDcState {
         if (!Double.isNaN(svcShuntB)) {
             element.getSvcShunt().orElseThrow().setB(svcShuntB);
         }
-        element.getGenerators().forEach(g -> g.setGeneratorControlType(generatorsControlType.get(g.getId())));
         element.setQLimitType(qLimitType);
     }
 

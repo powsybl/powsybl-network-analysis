@@ -188,7 +188,11 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
 
     @Override
     public void setGeneratorControlType(GeneratorControlType generatorControlType) {
-        this.generatorControlType = Objects.requireNonNull(generatorControlType);
+        Objects.requireNonNull(generatorControlType);
+        if (generatorControlType != this.generatorControlType) {
+            this.generatorControlType = generatorControlType;
+            bus.updateControlsReactiveKeys();
+        }
     }
 
     @Override
