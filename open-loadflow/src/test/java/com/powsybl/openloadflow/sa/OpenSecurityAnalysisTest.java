@@ -2527,7 +2527,9 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
                 .setMaxP(100)
                 .setTargetP(0)
                 .setLocalTargetQ(50)
-                .setVoltageRegulatorOn(false)
+                .newVoltageRegulation()
+                    .withRegulating(false)
+                    .add()
                 .add();
         LoadFlowParameters lfParameters = new LoadFlowParameters();
         SecurityAnalysisParameters securityAnalysisParameters = new SecurityAnalysisParameters().setLoadFlowParameters(lfParameters);
