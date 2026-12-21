@@ -601,7 +601,8 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                                                                       lfParametersExt.getSlackBusesIds(),
                                                                       lfParametersExt.getPlausibleActivePowerLimit(),
                                                                       lfParametersExt.getMostMeshedSlackBusSelectorMaxNominalVoltagePercentile(),
-                                                                      lfParametersExt.getSlackBusCountryFilter());
+                                                                      lfParametersExt.getSlackBusCountryFilter(),
+                                                                      LoadFlowModel.DC);
         if (lfParameters.isReadSlackBus()) {
             slackBusSelector = new NetworkSlackBusSelector(network, lfParametersExt.getSlackBusCountryFilter(), slackBusSelector);
         }

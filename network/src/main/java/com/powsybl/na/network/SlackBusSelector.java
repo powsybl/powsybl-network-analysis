@@ -21,16 +21,16 @@ public interface SlackBusSelector {
     SelectedSlackBus select(List<LfBus> buses, int limit);
 
     static SlackBusSelector fromMode(SlackBusSelectionMode mode, List<String> slackBusesIds, double plausibleActivePowerLimit,
-                                     double mostMeshedMaxNominalVoltagePercentile, Set<Country> countries) {
+                                     double mostMeshedMaxNominalVoltagePercentile, Set<Country> countries, LoadFlowModel loadFlowModel) {
         Objects.requireNonNull(mode);
         Objects.requireNonNull(slackBusesIds);
         switch (mode) {
             case FIRST:
                 return new FirstSlackBusSelector(countries);
             case MOST_MESHED:
-                return new MostMeshedSlackBusSelector(mostMeshedMaxNominalVoltagePercentile, countries);
+                return new MostMeshedSlackBusSelector(mostMeshedMaxNominalVoltagePercentile, countries, loadFlowModel);
             case NAME:
-                return new NameSlackBusSelector(slackBusesIds, countries, new MostMeshedSlackBusSelector(mostMeshedMaxNominalVoltagePercentile, countries));
+                return new NameSlackBusSelector(slackBusesIds, countries, new MostMeshedSlackBusSelector(mostMeshedMaxNominalVoltagePercentile, countries, loadFlowModel));
             case LARGEST_GENERATOR:
                 return new LargestGeneratorSlackBusSelector(plausibleActivePowerLimit, countries);
             default:
