@@ -9,7 +9,6 @@ package com.powsybl.na.network;
 
 import com.powsybl.iidm.network.Network;
 import com.powsybl.iidm.network.test.EurostagTutorialExample1Factory;
-import com.powsybl.na.network.impl.LfNetworkLoaderImpl;
 import com.powsybl.na.network.impl.Networks;
 import com.powsybl.na.test.networks.EurostagFactory;
 import com.powsybl.na.test.networks.NodeBreakerNetworkFactory;
@@ -31,9 +30,14 @@ class MostMeshedSlackBusSelectorTest {
     }
 
     private static List<LfBus> loadAndGetSlackBuses(Network network, boolean breakers, SlackBusSelector selector) {
+        return loadAndGetSlackBuses(network, breakers, selector, 1);
+    }
+
+    private static List<LfBus> loadAndGetSlackBuses(Network network, boolean breakers, SlackBusSelector selector, int maxSlackBus) {
         LfNetworkParameters parameters = new LfNetworkParameters()
                 .setSlackBusSelector(selector)
-                .setBreakers(breakers);
+                .setBreakers(breakers)
+                .setMaxSlackBusCount(maxSlackBus);
         var syncNetworks = Networks.load(network, parameters).getFirst()
                 .getSynchronousNetworks();
         assertEquals(1, syncNetworks.size());
@@ -50,9 +54,17 @@ class MostMeshedSlackBusSelectorTest {
 
     @Test
     void testZeroImpedanceNetwork() {
-        var network = ZeroImpedanceNetworkFactory.createWith13BusesNonImpedantSubNetwork();
-        var lfNetwork = LfNetwork.load(network, new LfNetworkLoaderImpl(), new MostMeshedSlackBusSelector()).getFirst();
-        assertEquals("b10_vl_0", lfNetwork.getSynchronousNetworks().getFirst().getSlackBuses().getFirst().getId());
+        var network = ZeroImpedanceNetworkFactory.createWith7BusesNonImpedantSubNetwork();
+        assertEquals("b3_vl_0", loadAndGetSlackBuses(network, false).getFirst().getId());
+    }
+
+    @Test
+    void testMultipleZeroImpedanceSubNetworks() {
+        var network = ZeroImpedanceNetworkFactory.createWith4Buses2NonImpedantSubNetworks();
+        assertEquals("b1_vl_0", loadAndGetSlackBuses(network, false).getFirst().getId());
+        List<LfBus> slackBuses = loadAndGetSlackBuses(network, false, new MostMeshedSlackBusSelector(), 2);
+        // b1 and b2 are in the same zero impedance group, so only b1 or b2 can be returned, even if they are the two most meshed nodes
+        assertEquals(List.of("b1_vl_0", "b3_vl_0"), slackBuses.stream().map(LfBus::getId).toList());
     }
 
     @Test
@@ -70,7 +82,7 @@ class MostMeshedSlackBusSelectorTest {
                 .add();
 
         // Bus view:
-        //     /---------\
+        //     /‾‾‾‾‾‾‾‾‾\
         //  VL1 -- VL2 -- VL3
         //     \__/   \__/
         // VL2 is selected as the most meshed node

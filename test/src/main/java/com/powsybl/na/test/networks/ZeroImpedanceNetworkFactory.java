@@ -157,21 +157,14 @@ public class ZeroImpedanceNetworkFactory extends AbstractLoadFlowNetworkFactory 
     }
 
     /**
-     *                          l7     l9
-     *                          |      |
-     *                l2       b7     b9
-     *                |        |      |
-     *               b2       b6 === b8
-     *               |      //
-     * l1 -- b1 --- b3 --- b5
-     *               |      \\
-     *               b4       b10 === b12
-     *                |         |       |
-     *                l4        b11     b13
-     *                            |       |
-     *                            l11     l13
+     *         /‾‾\  /‾‾\              /‾‾\
+     * g1 -- b1    b2    b3 == b4 == b5    b6 -- l6
+     *         \__/  \__/      |       \__/
+     *                         b7
+     *                         |
+     *                         l7
      */
-    public static Network createWith13BusesNonImpedantSubNetwork() {
+    public static Network createWith7BusesNonImpedantSubNetwork() {
         Network network = Network.create("test", "code");
         Bus b1 = createBus(network, "s", "b1");
         Bus b2 = createBus(network, "s", "b2");
@@ -180,31 +173,39 @@ public class ZeroImpedanceNetworkFactory extends AbstractLoadFlowNetworkFactory 
         Bus b5 = createBus(network, "s", "b5");
         Bus b6 = createBus(network, "s", "b6");
         Bus b7 = createBus(network, "s", "b7");
-        Bus b8 = createBus(network, "s", "b8");
-        Bus b9 = createBus(network, "s", "b9");
-        Bus b10 = createBus(network, "s", "b10");
-        Bus b11 = createBus(network, "s", "b11");
-        Bus b12 = createBus(network, "s", "b12");
-        Bus b13 = createBus(network, "s", "b13");
-        createLoad(b1, "ld1", 2);
-        createLoad(b2, "ld2", 2);
-        createLoad(b4, "ld4", 2);
+        createGenerator(b1, "g1", 4);
+        createLoad(b6, "ld6", 2);
         createLoad(b7, "ld7", 2);
-        createLoad(b9, "ld9", 2);
-        createLoad(b11, "ld11", 2);
-        createLoad(b13, "ld13", 2);
-        createLine(network, b1, b3, "l13", 0.1);
+        createLine(network, b1, b2, "l12-1", 0.1);
+        createLine(network, b1, b2, "l12-2", 0.1);
+        createLine(network, b2, b3, "l23-1", 0.1);
+        createLine(network, b2, b3, "l23-2", 0.1);
+        createLine(network, b3, b4, "l34", 0);
+        createLine(network, b4, b5, "l45", 0);
+        createLine(network, b4, b7, "l47", 0.1);
+        createLine(network, b5, b6, "l56-1", 0.1);
+        createLine(network, b5, b6, "l56-2", 0.1);
+        return network;
+    }
+
+    /**       //==\\      //==\\
+     * g1 -- b1 == b2 -- b3    b4 -- l4
+     *        \\==//      \\==//
+     */
+    public static Network createWith4Buses2NonImpedantSubNetworks() {
+        Network network = Network.create("test", "code");
+        Bus b1 = createBus(network, "s", "b1");
+        Bus b2 = createBus(network, "s", "b2");
+        Bus b3 = createBus(network, "s", "b3");
+        Bus b4 = createBus(network, "s", "b4");
+        createGenerator(b1, "g1", 2);
+        createLoad(b4, "ld4", 2);
+        createLine(network, b1, b2, "l12-1", 0.0);
+        createLine(network, b1, b2, "l12-2", 0.0);
+        createLine(network, b1, b2, "l12-3", 0.0);
         createLine(network, b2, b3, "l23", 0.1);
-        createLine(network, b3, b4, "l34", 0.1);
-        createLine(network, b3, b5, "l35", 0.1);
-        createLine(network, b5, b6, "l56", 0.0);
-        createLine(network, b6, b7, "l67", 0.1);
-        createLine(network, b6, b8, "l68", 0.0);
-        createLine(network, b8, b9, "l89", 0.1);
-        createLine(network, b5, b10, "l5-10", 0.0);
-        createLine(network, b10, b11, "l10-11", 0.1);
-        createLine(network, b10, b12, "l10-12", 0.0);
-        createLine(network, b12, b13, "l12-13", 0.1);
+        createLine(network, b3, b4, "l34-1", 0.0);
+        createLine(network, b3, b4, "l34-2", 0.0);
         return network;
     }
 }
