@@ -305,6 +305,7 @@ that is `ESTIMATED` contributes the results of its estimated islands.
 Three values of the result are computed as follows:
 
 - The objective function value of a `ComponentResult` is the weighted sum of squared residuals.
+  It is `NaN` for a component that is not `ESTIMATED`.
 - The standard deviation in a `QuantityAccuracy` comes from the diagonal of the inverse of the
   gain matrix. It depends on the position of the meters and on the standard deviation of each one.
 - The normalized residual of a `MeasurementResult` is the residual divided by the standard

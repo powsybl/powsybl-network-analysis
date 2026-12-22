@@ -424,6 +424,21 @@ class OpenStateEstimationProviderTest {
     }
 
     @Test
+    void returnsNaNAsTheObjectiveFunctionValueOfAComponentThatIsNotEstimated() {
+        Network unmetered = IeeeCdfNetworkFactory.create14();
+        ComponentResult unobservable = runner.estimate(unmetered, new StateEstimationParameters()).getComponentResults().get(0);
+        assertEquals(ComponentResult.Status.UNOBSERVABLE, unobservable.getStatus());
+        assertTrue(Double.isNaN(unobservable.getObjectiveFunctionValue()));
+
+        Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
+        StateEstimationParameters oneIteration = new StateEstimationParameters();
+        OpenStateEstimationParameters.create(oneIteration).setMaxIterations(1);
+        ComponentResult notConverged = runner.estimate(network, oneIteration).getComponentResults().get(0);
+        assertEquals(ComponentResult.Status.DID_NOT_CONVERGE, notConverged.getStatus());
+        assertTrue(Double.isNaN(notConverged.getObjectiveFunctionValue()));
+    }
+
+    @Test
     void writesTheAggregationSummaryAndTheOutcomeToTheReportNode() throws IOException {
         Network network = TestMeasurements.addFromLoadFlow(IeeeCdfNetworkFactory.create14());
         measurement(network, "B2-L", "B2-L_P").setValid(false);

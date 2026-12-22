@@ -107,7 +107,8 @@ final class StateEstimationResultBuilder {
      * An {@code LfNetwork} holds several synchronous components when detailed DC equipment connects
      * them. The {@code WlsResult} contains the status, the status text and the iteration count of each
      * of them. Each measurement belongs to one synchronous component, so each component also has
-     * its own objective function value.
+     * its own objective function value. A component that is not estimated has no solution, so its
+     * objective function value is NaN.
      */
     private List<ComponentResult> addComponentResults(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result) {
         List<ComponentResult> added = new ArrayList<>();
@@ -122,9 +123,12 @@ final class StateEstimationResultBuilder {
                     .filter(candidate -> candidate.getNumSC() == numSC)
                     .findFirst()
                     .orElseThrow();
+            double objectiveFunctionValue = componentResult.status() == Status.ESTIMATED
+                    ? objective.getOrDefault(numSC, 0.0)
+                    : Double.NaN;
             added.add(new ComponentResultImpl(componentResult.status(), buildStatusText(result, componentResult),
                     componentResult.iterationCount(), collectReferenceBusIds(lfNetwork, synchronousNetwork, result),
-                    objective.getOrDefault(numSC, 0.0)));
+                    objectiveFunctionValue));
         }
         componentResults.addAll(added);
         return added;
