@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -72,5 +73,34 @@ class NameSlackBusSelectorTest {
         lfNetworks = Networks.load(network, parameters);
         lfNetwork = lfNetworks.get(0);
         assertEquals("NGEN", lfNetwork.getSynchronousNetworks().get(0).getSlackBuses().get(0).getId());
+    }
+
+    private static SlackBusSelector fromMode(SlackBusSelectionMode mode, String... busesOrVoltageLevelsIds) {
+        return SlackBusSelector.fromMode(mode, List.of(busesOrVoltageLevelsIds),
+                LfNetworkParameters.PLAUSIBLE_ACTIVE_POWER_LIMIT_DEFAULT_VALUE, MostMeshedSlackBusSelector.MAX_NOMINAL_VOLTAGE_PERCENTILE_DEFAULT_VALUE, Set.of());
+    }
+
+    private String selectSlackBus(SlackBusSelector selector) {
+        List<LfNetwork> lfNetworks = Networks.load(network, selector);
+        return lfNetworks.getFirst().getSynchronousNetworks().getFirst().getSlackBuses().getFirst().getId();
+    }
+
+    @Test
+    void testNameThenMostMeshed() {
+        // VLHV1_0 has 3 incident branches, whereas VLGEN_0 has 1 incident branch
+        assertEquals("VLHV1_0", selectSlackBus(fromMode(SlackBusSelectionMode.NAME, "VLGEN_0", "VLHV1_0")));
+    }
+
+    @Test
+    void testNameThenFirst() {
+        assertEquals("VLGEN_0", selectSlackBus(fromMode(SlackBusSelectionMode.NAME_THEN_FIRST, "VLGEN_0", "VLHV1_0")));
+        assertEquals("VLHV1_0", selectSlackBus(fromMode(SlackBusSelectionMode.NAME_THEN_FIRST, "VLHV1_0", "VLGEN_0")));
+    }
+
+    @Test
+    void testFallback() {
+        // no matching ID: fallback to the first bus of the network instead of the most meshed one
+        assertEquals("VLGEN_0", selectSlackBus(fromMode(SlackBusSelectionMode.NAME_THEN_FIRST, "NOT_EXISTING")));
+        assertEquals("VLHV1_0", selectSlackBus(fromMode(SlackBusSelectionMode.NAME, "NOT_EXISTING")));
     }
 }

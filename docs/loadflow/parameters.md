@@ -646,11 +646,14 @@ The default value is `1 MW` and it must be greater or equal to `0 MW`.
 
 (param-lf-slack-bus-selection-mode)=
 #### slackBusSelectionMode
-The `slackBusSelectionMode` parameter defines how to select the slack bus. The three options are available through the configuration file:
+The `slackBusSelectionMode` parameter defines how to select the slack bus. The following options are available through the configuration file:
 - `FIRST` if you want to choose the first bus of all the network buses.
-- `NAME` if you want to choose a specific bus as the slack bus. In that case, the [`slackBusesIds`](#slackbusesids) property has to be filled.
 - `MOST_MESHED` if you want to choose the most meshed bus among buses with the highest nominal voltage as the slack bus.
   This option is typically required for computation with several synchronous components.
+- `NAME` if you want to choose a specific bus as the slack bus. In that case, the [`slackBusesIds`](#slackbusesids) property has to be filled.
+  When several buses match the [`slackBusesIds`](#slackbusesids) list, or when none of them is found, the most meshed bus is selected.
+- `NAME_THEN_FIRST` is the same as `NAME`, except that when several buses match the [`slackBusesIds`](#slackbusesids) list,
+  the first one in the list order is selected (instead of the most meshed one) and when none of them is found, the first bus of the network is selected.
 - `LARGEST_GENERATOR` if you want to choose the bus with the highest total generation capacity as the slack bus.
 
 The default value is `MOST_MESHED`.
@@ -664,7 +667,7 @@ When `readSlackBus` is set to true, `slackBusSelectionMode` is still used and se
 
 (param-lf-slack-buses-ids)=
 #### slackBusesIds
-The `slackBusesIds` property is a required property if you choose `NAME` for property [`slackBusSelectionMode`](#slackbusselectionmode).
+The `slackBusesIds` property is a required property if you choose `NAME` or `NAME_THEN_FIRST` for property [`slackBusSelectionMode`](#slackbusselectionmode).
 It defines a prioritized list of buses or voltage levels to be chosen for slack bus selection (as an array, or as a comma or semicolon separated string).<br>
 The default value is an empty list.
 
