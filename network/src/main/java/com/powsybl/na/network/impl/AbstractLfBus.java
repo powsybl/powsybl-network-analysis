@@ -55,8 +55,6 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
 
     private double generationTargetQ = Double.NaN;
 
-    private boolean invalidatedGenerationTargetQ = true;
-
     protected QLimitType qLimitType;
 
     protected final List<LfGenerator> generators = new ArrayList<>();
@@ -160,7 +158,6 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
         this.generatorVoltageControlEnabled = other.generatorVoltageControlEnabled;
         this.generatorReactivePowerControlEnabled = other.generatorReactivePowerControlEnabled;
         this.generationTargetQ = other.generationTargetQ;
-        this.invalidatedGenerationTargetQ = other.invalidatedGenerationTargetQ;
         this.isGenerationTargetQFrozen = other.isGenerationTargetQFrozen;
         this.remoteControlReactivePercent = other.remoteControlReactivePercent;
     }
@@ -340,7 +337,7 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
         setGeneratorVoltageControlEnabled(generatorVoltageControlEnabled);
         // using setGeneratorVoltageControlEnabledAndRecomputeTargetQ is the only way to unfreeze generationTargetQ
         isGenerationTargetQFrozen = false;
-        recomputeGenerationTargetQ();
+        computeGenerationTargetQ();
     }
 
     @Override
@@ -397,7 +394,7 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
         if (generator.hasReactivePowerPerActivePowerControl()) {
             this.hasTargetQDependingOnTargetP = true;
         }
-        recomputeGenerationTargetQ();
+        computeGenerationTargetQ();
     }
 
     void addGenerator(Generator generator, LfNetworkParameters parameters, LfNetworkLoadingReport report) {
@@ -468,14 +465,18 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
     public void invalidateGenerationTargetP() {
         generationTargetP = null;
         if (hasTargetQDependingOnTargetP) {
-            recomputeGenerationTargetQ();
+            computeGenerationTargetQ();
         }
     }
 
-    private void recomputeGenerationTargetQ() {
-        // Invalidating generationTargetQ to compute it according to its definition in getGenerationTargetQ()
-        invalidatedGenerationTargetQ = true;
-        updateGenerationTargetQ();
+    private void computeGenerationTargetQ() {
+        if (!isGenerationTargetQFrozen) {
+            setGenerationTargetQ(getGenerators().stream()
+                    .filter(g -> g.getGeneratorControlType() != LfGenerator.GeneratorControlType.VOLTAGE && !g.isDisabled())
+                    .mapToDouble(LfGenerator::getTargetQ)
+                    .filter(d -> !Double.isNaN(d))
+                    .sum());
+        }
     }
 
     @Override
@@ -499,22 +500,13 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
             }
         }
         this.generationTargetQ = newGenerationTargetQ;
-        invalidatedGenerationTargetQ = false;
-    }
-
-    private void updateGenerationTargetQ() {
-        if (invalidatedGenerationTargetQ && !isGenerationTargetQFrozen) {
-            setGenerationTargetQ(getGenerators().stream()
-                    .filter(g -> g.getGeneratorControlType() != LfGenerator.GeneratorControlType.VOLTAGE && !g.isDisabled())
-                    .mapToDouble(LfGenerator::getTargetQ)
-                    .filter(d -> !Double.isNaN(d))
-                    .sum());
-        }
     }
 
     @Override
     public double getGenerationTargetQ() {
-        updateGenerationTargetQ();
+        if (Double.isNaN(generationTargetQ)) {
+            computeGenerationTargetQ();
+        }
         return generationTargetQ;
     }
 
@@ -535,7 +527,7 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
     public void updateControlsReactiveKeys() {
         getGeneratorVoltageControl().ifPresent(GeneratorVoltageControl::updateReactiveKeys);
         getGeneratorReactivePowerControl().ifPresent(GeneratorReactivePowerControl::updateReactiveKeys);
-        recomputeGenerationTargetQ();
+        computeGenerationTargetQ();
     }
 
     @Override
