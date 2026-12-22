@@ -8,8 +8,8 @@
 package com.powsybl.na.network.impl;
 
 import com.powsybl.commons.PowsyblException;
-import com.powsybl.iidm.network.LimitType;
 import com.powsybl.iidm.network.LoadingLimits;
+import com.powsybl.iidm.network.OperationalLimitsGroup;
 import com.powsybl.iidm.network.PhaseTapChanger;
 import com.powsybl.iidm.network.Switch;
 import com.powsybl.iidm.network.TwoSides;
@@ -385,8 +385,13 @@ public class LfSwitch extends AbstractLfBranch {
     }
 
     @Override
-    public List<LfLimitsGroup> getLimits1(final LimitType type, LimitScalingManager limitScalingManager) {
-        return Collections.emptyList();
+    protected List<OperationalLimitsGroup> getOperationalLimitsGroups(TwoSides side) {
+        return List.of();
+    }
+
+    @Override
+    protected double getNominalV(TwoSides side) {
+        return 0.0;
     }
 
     @Override

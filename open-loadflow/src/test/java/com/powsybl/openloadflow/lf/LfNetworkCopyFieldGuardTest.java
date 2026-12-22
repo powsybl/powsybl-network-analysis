@@ -47,9 +47,9 @@ class LfNetworkCopyFieldGuardTest {
                 "additionalOpenP1", "additionalClosedP1", "additionalOpenQ1", "additionalClosedQ1", "additionalOpenP2", "additionalClosedP2", "additionalOpenQ2", "additionalClosedQ2"));
         expected.put(AbstractLfAcDcConverter.class, Set.of("numDCC", "calculatedPac", "calculatedQac", "calculatedIconv1", "calculatedIconv2", "targetP", "pAc", "qAc", "lossFactors",
                 "targetVdc", "initialControlMode", "controlMode", "dcBus1", "dcBus2", "bus1", "minP", "maxP"));
-        expected.put(AbstractLfBranch.class, Set.of("bus1", "bus2", "currentLimits1", "activePowerLimits1", "apparentPowerLimits1", "currentLimits2", "activePowerLimits2",
-                "apparentPowerLimits2", "piModel", "phaseControl", "phaseControlEnabled", "voltageControl", "voltageControlEnabled", "transformerReactivePowerControl",
-                "zeroImpedanceContextByModel", "a1", "generatorReactivePowerControl", "asymLine", "dummyP", "dummyQ"));
+        expected.put(AbstractLfBranch.class, Set.of("bus1", "bus2", "sensibleLimit1", "sensibleLimit2", "piModel", "phaseControl", "phaseControlEnabled",
+                "voltageControl", "voltageControlEnabled", "transformerReactivePowerControl", "zeroImpedanceContextByModel", "a1",
+                "generatorReactivePowerControl", "asymLine", "dummyP", "dummyQ"));
         expected.put(innerClass(AbstractLfBranch.class, "ZeroImpedanceContext"), Set.of("spanningTreeEdge", "zeroImpedance"));
         expected.put(AbstractLfBus.class, Set.of("slack", "reference", "v", "calculatedV", "angle", "hasGeneratorsWithSlope", "generatorVoltageControlEnabled",
                 "generatorReactivePowerControlEnabled", "generationTargetP", "generationTargetQ", "invalidatedGenerationTargetQ", "qLimitType", "generators",
@@ -77,6 +77,7 @@ class LfNetworkCopyFieldGuardTest {
         expected.put(LfBoundaryLineBus.class, Set.of("boundaryLineRef", "nominalV"));
         expected.put(LfBoundaryLineGenerator.class, Set.of("boundaryLineRef"));
         expected.put(LfBranchImpl.class, Set.of("branchRef"));
+        expected.put(innerClass(LfBranch.class, "SensibleLimit"), Set.of("current", "activePower", "apparentPower"));
         expected.put(LfBusImpl.class, Set.of("busRef", "nominalV", "lowVoltageLimit", "highVoltageLimit", "participating", "breakers", "country", "bbsIds", "fictitiousInjectionTargetP",
                 "fictitiousInjectionTargetQ", "violationLocation"));
         expected.put(LfDcBusImpl.class, Set.of("dcBusRef", "isGrounded"));
@@ -130,8 +131,6 @@ class LfNetworkCopyFieldGuardTest {
         Map<Class<?>, Set<String>> skipped = new HashMap<>();
         skipped.put(LfAsymGenerator.class, Set.of("bz", "gz", "gn", "bn"));
         skipped.put(LfAsymLine.class, Set.of("piZeroComponent", "piPositiveComponent", "piNegativeComponent", "phaseOpenA", "phaseOpenB", "phaseOpenC", "admittanceMatrix"));
-        skipped.put(LfBranch.LfLimit.class, Set.of("name", "acceptableDuration", "value", "scaling"));
-        skipped.put(LfBranch.LfLimitsGroup.class, Set.of("sortedLimits", "operationalLimitsGroupId"));
         return skipped;
     }
 

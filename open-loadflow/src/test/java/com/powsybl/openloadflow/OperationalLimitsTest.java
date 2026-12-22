@@ -7,9 +7,7 @@
  */
 package com.powsybl.openloadflow;
 
-import com.powsybl.iidm.network.LimitType;
-import com.powsybl.iidm.network.Network;
-import com.powsybl.iidm.network.TwoSides;
+import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.test.BoundaryLineNetworkFactory;
 import com.powsybl.iidm.network.test.EurostagTutorialExample1Factory;
 import com.powsybl.iidm.network.test.ThreeWindingsTransformerNetworkFactory;
@@ -29,6 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -46,6 +45,8 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
         this.commonTestConfig = commonTestConfig;
     }
 
+    private Network network;
+
     private LoadFlowParameters parameters;
 
     private OpenLoadFlowParameters parametersExt;
@@ -60,7 +61,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
 
     @Test
     void testLineCurrentLimits() {
-        Network network = EurostagFactory.fix(EurostagTutorialExample1Factory.createWithFixedCurrentLimits());
+        network = EurostagFactory.fix(EurostagTutorialExample1Factory.createWithFixedCurrentLimits());
         List<LfNetwork> lfNetworks = Networks.load(network, new MostMeshedSlackBusSelector());
         assertEquals(1, lfNetworks.size());
         LfNetwork lfNetwork = lfNetworks.get(0);
@@ -89,19 +90,59 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
     }
 
     private double getLimitValueFromAcceptableDuration(LfBranch branch, int acceptableDuration, TwoSides side, LimitType type) {
-        List<LfBranch.LfLimitsGroup> limitsGroups = side == TwoSides.ONE ? branch.getLimits1(type, null) : branch.getLimits2(type, null);
-        if (limitsGroups.isEmpty()) {
+        branch.initializeSensibleLimits(null);
+        LoadingLimits loadingLimits = getLoadingLimits(branch, side, type);
+        LfBus bus = side == TwoSides.ONE ? branch.getBus1() : branch.getBus2();
+        if (loadingLimits == null || bus == null) {
             return Double.NaN;
         }
-        return limitsGroups.getFirst().getSortedLimits().stream()
-                .filter(l -> l.getAcceptableDuration() == acceptableDuration)
-                .map(LfBranch.LfLimit::getScaledValue)
-                .findFirst().orElse(Double.NaN);
+        double toPerUnit = type == LimitType.CURRENT ? 1.0 / PerUnit.ib(bus.getNominalV()) : 1.0 / PerUnit.SB;
+        List<LoadingLimits.TemporaryLimit> temporaryLimits = new ArrayList<>(loadingLimits.getTemporaryLimits());
+        int previousDuration = 0;
+        boolean hasTemporaryLimit = false;
+        for (int i = temporaryLimits.size() - 1; i >= 0; i--) {
+            LoadingLimits.TemporaryLimit temporaryLimit = temporaryLimits.get(i);
+            if (temporaryLimit.getAcceptableDuration() != 0) {
+                if (previousDuration == acceptableDuration) {
+                    return temporaryLimit.getValue() * toPerUnit;
+                }
+                previousDuration = temporaryLimit.getAcceptableDuration();
+                hasTemporaryLimit = true;
+            }
+        }
+        int permanentDuration = hasTemporaryLimit ? previousDuration : Integer.MAX_VALUE;
+        return permanentDuration == acceptableDuration ? loadingLimits.getPermanentLimit() * toPerUnit : Double.NaN;
+    }
+
+    private LoadingLimits getLoadingLimits(LfBranch branch, TwoSides side, LimitType type) {
+        for (OperationalLimitsGroup group : getOperationalLimitsGroups(branch, side)) {
+            var limits = group.getLoadingLimits(type);
+            if (limits.isPresent()) {
+                return limits.get();
+            }
+        }
+        return null;
+    }
+
+    private List<OperationalLimitsGroup> getOperationalLimitsGroups(LfBranch branch, TwoSides side) {
+        String id = branch.getMainOriginalId();
+        return switch (branch.getBranchType()) {
+            case LINE -> network.getLine(id).getAllSelectedOperationalLimitsGroups(side);
+            case TRANSFO_2 -> network.getTwoWindingsTransformer(id).getAllSelectedOperationalLimitsGroups(side);
+            case TRANSFO_3_LEG_1, TRANSFO_3_LEG_2, TRANSFO_3_LEG_3 -> side == TwoSides.ONE ? network.getThreeWindingsTransformer(id)
+                    .getLeg(branch.getOriginalSide().orElseThrow()).getAllSelectedOperationalLimitsGroups() : List.of();
+            case BOUNDARY_LINE -> side == TwoSides.ONE ? network.getBoundaryLine(id).getAllSelectedOperationalLimitsGroups() : List.of();
+            case TIE_LINE -> {
+                TieLine tieLine = network.getTieLine(id);
+                yield (side == TwoSides.ONE ? tieLine.getBoundaryLine1() : tieLine.getBoundaryLine2()).getAllSelectedOperationalLimitsGroups();
+            }
+            case SWITCH -> List.of();
+        };
     }
 
     @Test
     void testBoundaryLineCurrentLimits() {
-        Network network = BoundaryLineNetworkFactory.create();
+        network = BoundaryLineNetworkFactory.create();
         List<LfNetwork> lfNetworks = Networks.load(network, new MostMeshedSlackBusSelector());
         assertEquals(1, lfNetworks.size());
         LfNetwork lfNetwork = lfNetworks.get(0);
@@ -118,12 +159,12 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
         assertEquals(0.173205, getLimitValueFromAcceptableDuration(branch, 1200, TwoSides.ONE, LimitType.CURRENT), DELTA);
         assertEquals(0.207846, getLimitValueFromAcceptableDuration(branch, 600, TwoSides.ONE, LimitType.CURRENT), DELTA);
         assertEquals(0.242487, getLimitValueFromAcceptableDuration(branch, 0, TwoSides.ONE, LimitType.CURRENT), DELTA);
-        assertTrue(branch.getLimits2(LimitType.CURRENT, null).isEmpty());
+        assertTrue(branch.getSensibleLimit2().isEmpty());
     }
 
     @Test
     void testLegCurrentLimits() {
-        Network network = ThreeWindingsTransformerNetworkFactory.create();
+        network = ThreeWindingsTransformerNetworkFactory.create();
         List<LfNetwork> lfNetworks = Networks.load(network, new NameSlackBusSelector("VL_33_0"));
         assertEquals(1, lfNetworks.size());
         LfNetwork lfNetwork = lfNetworks.get(0);
@@ -138,13 +179,13 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
         assertEquals(0.117, branch1.getI2().eval(), DELTA);
         assertEquals(Double.NaN, getLimitValueFromAcceptableDuration(branch1, Integer.MAX_VALUE, TwoSides.ONE, LimitType.CURRENT), DELTA);
         assertEquals(Double.NaN, getLimitValueFromAcceptableDuration(branch1, Integer.MAX_VALUE, TwoSides.TWO, LimitType.CURRENT), DELTA);
-        assertTrue(branch1.getLimits1(LimitType.CURRENT, null).isEmpty());
-        assertTrue(branch1.getLimits2(LimitType.CURRENT, null).isEmpty());
+        assertTrue(branch1.getSensibleLimit1().isEmpty());
+        assertTrue(branch1.getSensibleLimit2().isEmpty());
     }
 
     @Test
     void testLineActivePowerLimits() {
-        Network network = EurostagFactory.fix(EurostagTutorialExample1Factory.createWithFixedLimits());
+        network = EurostagFactory.fix(EurostagTutorialExample1Factory.createWithFixedLimits());
         List<LfNetwork> lfNetworks = Networks.load(network, new MostMeshedSlackBusSelector());
         assertEquals(1, lfNetworks.size());
         LfNetwork lfNetwork = lfNetworks.get(0);
@@ -165,7 +206,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
 
     @Test
     void testLineApparentPowerLimits() {
-        Network network = EurostagFactory.fix(EurostagTutorialExample1Factory.createWithFixedLimits());
+        network = EurostagFactory.fix(EurostagTutorialExample1Factory.createWithFixedLimits());
         List<LfNetwork> lfNetworks = Networks.load(network, new MostMeshedSlackBusSelector());
         assertEquals(1, lfNetworks.size());
         LfNetwork lfNetwork = lfNetworks.get(0);
@@ -187,7 +228,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
     @Test
     void testBoundaryLineActivePowerLimits() {
         //FIXME: to be completed with new operational limits design.
-        Network network = BoundaryLineNetworkFactory.create();
+        network = BoundaryLineNetworkFactory.create();
         List<LfNetwork> lfNetworks = Networks.load(network, new MostMeshedSlackBusSelector());
         assertEquals(1, lfNetworks.size());
         LfNetwork lfNetwork = lfNetworks.get(0);
@@ -205,7 +246,7 @@ class OperationalLimitsTest extends AbstractLoadFlowNetworkFactory {
     @Test
     void testLegActivePowerLimits() {
         //FIXME: to be completed with new operational limits design.
-        Network network = ThreeWindingsTransformerNetworkFactory.create();
+        network = ThreeWindingsTransformerNetworkFactory.create();
         List<LfNetwork> lfNetworks = Networks.load(network, new NameSlackBusSelector("VL_33_0"));
         assertEquals(1, lfNetworks.size());
         LfNetwork lfNetwork = lfNetworks.get(0);

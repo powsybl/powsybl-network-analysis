@@ -16,6 +16,7 @@ import com.powsybl.iidm.criteria.duration.EqualityTemporaryDurationCriterion;
 import com.powsybl.iidm.criteria.duration.IntervalTemporaryDurationCriterion;
 import com.powsybl.iidm.criteria.duration.LimitDurationCriterion;
 import com.powsybl.iidm.network.LimitType;
+import com.powsybl.iidm.network.LoadingLimits;
 import com.powsybl.security.limitscaling.LimitScaling;
 import org.apache.commons.lang3.DoubleRange;
 import org.apache.commons.lang3.Range;
@@ -23,6 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -98,6 +100,47 @@ public class LimitScalingManager {
             }
         }
         return limitScalingManager;
+    }
+
+    /**
+     * Create the limit scalings to use for each limit:
+     * <ul>
+     *  <li>the value for the permanent limit is stored at index 0, values for the temporary limits are stored from index 1;</li>
+     *  <li>if no scaling is detected for a limit, the corresponding value is set to 1;</li>
+     *  <li>if several LimitScalings are applicable for the same limit, the last one is used;</li>
+     * </ul>
+     * <p>This method may return an empty list when no scaling applies.</p>
+     */
+    public static double[] createLimitScalings(LimitScalingManager limitScalingManager, LoadingLimits limits, double nominalV) {
+        if (limits == null) {
+            return new double[] {};
+        }
+        if (limits.getLimitType() != LimitType.CURRENT) {
+            return new double[] {};
+        }
+        if (limitScalingManager == null || limitScalingManager.isEmpty()) {
+            return new double[] {};
+        }
+        // Initialize the array of the scalings with 1s
+        double[] limitScalings = new double[limits.getTemporaryLimits().size() + 1];
+        Arrays.fill(limitScalings, 1.);
+        for (TerminalLimitScaling terminalLimitScaling : limitScalingManager.getTerminalLimitScalings()) {
+            if (terminalLimitScaling.nominalV().contains(nominalV)) {
+                if (terminalLimitScaling.isPermanent()) {
+                    limitScalings[0] = terminalLimitScaling.scaling();
+                }
+                if (terminalLimitScaling.acceptableDuration() != null) {
+                    int i = 1; // temporary limit's scalings will be stored starting from index 1
+                    for (LoadingLimits.TemporaryLimit temporaryLimit : limits.getTemporaryLimits()) {
+                        if (terminalLimitScaling.acceptableDuration().contains(temporaryLimit.getAcceptableDuration())) {
+                            limitScalings[i] = terminalLimitScaling.scaling();
+                        }
+                        i++;
+                    }
+                }
+            }
+        }
+        return limitScalings;
     }
 
     private static Range<Integer> getAcceptableDurationRange(LimitDurationCriterion limitDurationCriterion) {

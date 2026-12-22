@@ -21,11 +21,11 @@ import com.powsybl.na.network.LimitScalingManager;
 import com.powsybl.na.network.util.NetworkStateBranchFlows;
 import com.powsybl.security.*;
 import com.powsybl.security.limitscaling.LimitScaling;
-import org.apache.commons.lang3.function.TriFunction;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.util.*;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * Limit violation manager. A reference limit violation manager could be specified to only report violations that
@@ -37,23 +37,32 @@ public class LimitViolationManager {
 
     private final LimitViolationManager reference;
 
+    private final Network iidmNetwork;
+
     private final LimitScalingManager limitScalingManager;
 
     private SecurityAnalysisParameters.IncreasedViolationsParameters parameters;
 
     private final Map<Pair<Object, String>, LimitViolation> violations = new LinkedHashMap<>(); // All limit violations indexed by network element and OperationalLimitsGroup (if it exists)
 
+    public LimitViolationManager(Network iidmNetwork, LfNetwork lfNetwork, List<LimitScaling> limitScalings) {
+        this(null, Objects.requireNonNull(iidmNetwork), limitScalings, null);
+        Objects.requireNonNull(lfNetwork).getBranches().forEach(branch -> branch.initializeSensibleLimits(this.limitScalingManager));
+    }
+
     public LimitViolationManager(LimitViolationManager reference, List<LimitScaling> limitScalings,
                                  SecurityAnalysisParameters.IncreasedViolationsParameters parameters) {
+        this(reference, Objects.requireNonNull(reference, "reference").iidmNetwork, limitScalings, parameters);
+    }
+
+    private LimitViolationManager(LimitViolationManager reference, Network iidmNetwork, List<LimitScaling> limitScalings,
+                                  SecurityAnalysisParameters.IncreasedViolationsParameters parameters) {
         this.reference = reference;
+        this.iidmNetwork = iidmNetwork;
         if (reference != null) {
             this.parameters = Objects.requireNonNull(parameters);
         }
         this.limitScalingManager = LimitScalingManager.create(limitScalings);
-    }
-
-    public LimitViolationManager(List<LimitScaling> limitScalings) {
-        this(null, limitScalings, null);
     }
 
     public List<LimitViolation> getLimitViolations() {
@@ -118,84 +127,55 @@ public class LimitViolationManager {
         addLimitViolation(limitViolation, Pair.of(voltageAngleLimit.getId(), limitViolation.getOperationalLimitsGroupId()));
     }
 
-    private void detectBranchCurrentViolations(LfBranch branch, LfBus bus, double i, LfBranch.LfLimitsGroup limitsGroup, TwoSides side) {
-        List<LfBranch.LfLimit> limits = limitsGroup.getSortedLimits();
-        String operationalLimitsGroupId = limitsGroup.getOperationalLimitsGroupId();
-        for (LfBranch.LfLimit limit : limits) {
-            if (i > limit.getScaledValue()) {
-                addBranchLimitViolation(createLimitViolation(branch, operationalLimitsGroupId, limit, LimitViolationType.CURRENT, PerUnit.ib(bus.getNominalV()), i, side));
-                break;
-            }
-        }
+    private record BranchSideInfo(String subjectId, ThreeSides originalSide, double nominalV,
+                                  List<OperationalLimitsGroup> limitsGroups) {
     }
 
-    private void detectBranchActivePowerViolations(LfBranch branch, double p, LfBranch.LfLimitsGroup limitsGroup, TwoSides side) {
-        List<LfBranch.LfLimit> limits = limitsGroup.getSortedLimits();
-        String operationalLimitsGroupId = limitsGroup.getOperationalLimitsGroupId();
-        for (LfBranch.LfLimit limit : limits) {
-            if (Math.abs(p) > limit.getScaledValue()) {
-                addBranchLimitViolation(createLimitViolation(branch, operationalLimitsGroupId, limit, LimitViolationType.ACTIVE_POWER, PerUnit.SB, p, side));
-                break;
-            }
-        }
-    }
-
-    private void detectBranchApparentPowerViolations(LfBranch branch, double s, LfBranch.LfLimitsGroup limitsGroup, TwoSides side) {
-        List<LfBranch.LfLimit> limits = limitsGroup.getSortedLimits();
-        String operationalLimitsGroupId = limitsGroup.getOperationalLimitsGroupId();
-        //Apparent power is not relevant for fictitious branches and may be NaN
-        if (!Double.isNaN(s)) {
-            for (LfBranch.LfLimit limit : limits) {
-                if (s > limit.getScaledValue()) {
-                    addBranchLimitViolation(createLimitViolation(branch, operationalLimitsGroupId, limit, LimitViolationType.APPARENT_POWER, PerUnit.SB, s, side));
-                    break;
-                }
-            }
-        }
-    }
-
-    private record BranchSideLimits(List<LfBranch.LfLimitsGroup> current, List<LfBranch.LfLimitsGroup> activePower,
-                                    List<LfBranch.LfLimitsGroup> apparentPower) {
-
-        private static final BranchSideLimits EMPTY = new BranchSideLimits(List.of(), List.of(), List.of());
-
-        private boolean isEmpty() {
-            return current.isEmpty() && activePower.isEmpty() && apparentPower.isEmpty();
-        }
-    }
-
-    private BranchSideLimits getBranchSideLimits(LfBranch branch, LfBus bus,
-                                                 TriFunction<LfBranch, LimitType, LimitScalingManager, List<LfBranch.LfLimitsGroup>> limitsGetter) {
+    private static LfBranch.SensibleLimit getBranchSideLimits(LfBranch branch, TwoSides side) {
+        LfBus bus = side == TwoSides.ONE ? branch.getBus1() : branch.getBus2();
         if (bus == null) {
-            return BranchSideLimits.EMPTY;
+            return LfBranch.SensibleLimit.EMPTY;
         }
-        return new BranchSideLimits(limitsGetter.apply(branch, LimitType.CURRENT, limitScalingManager),
-                                    limitsGetter.apply(branch, LimitType.ACTIVE_POWER, limitScalingManager),
-                                    limitsGetter.apply(branch, LimitType.APPARENT_POWER, limitScalingManager));
+        return side == TwoSides.ONE ? branch.getSensibleLimit1() : branch.getSensibleLimit2();
     }
 
     /**
-     * Flows are given as {@link Evaluable} rather than values so that only the limited quantities are evaluated: most
-     * branches only have current limits, and AC active/reactive power evaluation adds a small performance cost.
+     * Flows are given as {@link Evaluable} rather than values so that only the quantities whose sensible limit is
+     * exceeded are evaluated. IIDM limits are read only after one of these thresholds has been exceeded.
      */
-    private void detectBranchSideViolations(LfBranch branch, LfBus bus, BranchSideLimits limits, Evaluable i, Evaluable p, Evaluable q, TwoSides side) {
-        if (!limits.current().isEmpty()) {
-            double iValue = i.eval();
-            for (LfBranch.LfLimitsGroup limitsGroup : limits.current()) {
-                detectBranchCurrentViolations(branch, bus, iValue, limitsGroup, side);
-            }
+    private void detectBranchSideViolations(LfBranch branch, TwoSides side, LfBranch.SensibleLimit limits,
+                                            Evaluable i, Evaluable p, Evaluable q) {
+        boolean hasCurrentLimit = limits.hasCurrentLimit();
+        boolean hasActivePowerLimit = limits.hasActivePowerLimit();
+        boolean hasApparentPowerLimit = limits.hasApparentPowerLimit();
+        if (!hasCurrentLimit && !hasActivePowerLimit && !hasApparentPowerLimit) {
+            return;
         }
-        if (!limits.activePower().isEmpty()) {
-            double pValue = p.eval();
-            for (LfBranch.LfLimitsGroup limitsGroup : limits.activePower()) {
-                detectBranchActivePowerViolations(branch, pValue, limitsGroup, side);
-            }
+
+        double iValue = hasCurrentLimit ? i.eval() : Double.NaN;
+        double pValue = hasActivePowerLimit || hasApparentPowerLimit ? p.eval() : Double.NaN;
+        double qValue = hasApparentPowerLimit ? q.eval() : Double.NaN;
+        boolean currentExceeded = hasCurrentLimit && iValue > limits.current();
+        boolean activePowerExceeded = hasActivePowerLimit && Math.abs(pValue) > limits.activePower();
+        double apparentPowerValue = hasApparentPowerLimit ? Math.hypot(pValue, qValue) : Double.NaN;
+        boolean apparentPowerExceeded = hasApparentPowerLimit && !Double.isNaN(apparentPowerValue)
+                && apparentPowerValue > limits.apparentPower();
+        if (!currentExceeded && !activePowerExceeded && !apparentPowerExceeded) {
+            return;
         }
-        if (!limits.apparentPower().isEmpty()) {
-            double s = Math.hypot(p.eval(), q.eval());
-            for (LfBranch.LfLimitsGroup limitsGroup : limits.apparentPower()) {
-                detectBranchApparentPowerViolations(branch, s, limitsGroup, side);
-            }
+
+        BranchSideInfo branchSideInfo = getBranchSideInfo(branch, side);
+        if (branchSideInfo == null) {
+            throw new IllegalStateException("No IIDM limits holder for branch '" + branch.getId() + "' side " + side);
+        }
+        if (currentExceeded) {
+            detectBranchViolations(branchSideInfo, iValue, LimitType.CURRENT);
+        }
+        if (activePowerExceeded) {
+            detectBranchViolations(branchSideInfo, pValue, LimitType.ACTIVE_POWER);
+        }
+        if (apparentPowerExceeded) {
+            detectBranchViolations(branchSideInfo, apparentPowerValue, LimitType.APPARENT_POWER);
         }
     }
 
@@ -205,44 +185,166 @@ public class LimitViolationManager {
      * @param branchFlows branch flows of the current network state
      */
     private void detectBranchViolations(LfBranch branch, NetworkStateBranchFlows branchFlows) {
-        BranchSideLimits limits1 = getBranchSideLimits(branch, branch.getBus1(), LfBranch::getLimits1);
-        BranchSideLimits limits2 = getBranchSideLimits(branch, branch.getBus2(), LfBranch::getLimits2);
+        LfBranch.SensibleLimit limits1 = getBranchSideLimits(branch, TwoSides.ONE);
+        LfBranch.SensibleLimit limits2 = getBranchSideLimits(branch, TwoSides.TWO);
         if (limits1.isEmpty() && limits2.isEmpty()) {
             // limits are fetched before flows so that zero impedance flows, computed on the whole zero impedance
             // network at first request, are never computed for branches without limits
             return;
         }
 
-        // detect violation limits on a branch
-        // Only detect the most serious one (findFirst) : limit violations are ordered by severity
+        // Each operational limits group reports its first exceeded limit; all groups are inspected.
         if (branchFlows.isZeroImpedance(branch)) {
             // zero impedance branches have no flow evaluables: all their flows are computed per zero impedance network
             LfBranch.LfBranchResults flows = branchFlows.getFlows(branch);
-            detectBranchSideViolations(branch, branch.getBus1(), limits1, flows::i1, flows::p1, flows::q1, TwoSides.ONE);
-            detectBranchSideViolations(branch, branch.getBus2(), limits2, flows::i2, flows::p2, flows::q2, TwoSides.TWO);
+            detectBranchSideViolations(branch, TwoSides.ONE, limits1, flows::i1, flows::p1, flows::q1);
+            detectBranchSideViolations(branch, TwoSides.TWO, limits2, flows::i2, flows::p2, flows::q2);
         } else {
             // NetworkStateBranchFlows.getFlows would also work for impedant branches, but it eagerly evaluates the six
             // flows (p, q, i on both sides). Passing the branch evaluables instead defers evaluation to the quantities
-            // that actually have limits, typically only the currents: see detectBranchSideViolations
-            detectBranchSideViolations(branch, branch.getBus1(), limits1, branch.getI1(), branch.getP1(), branch.getQ1(), TwoSides.ONE);
-            detectBranchSideViolations(branch, branch.getBus2(), limits2, branch.getI2(), branch.getP2(), branch.getQ2(), TwoSides.TWO);
+            // that actually have limits, typically only the currents.
+            detectBranchSideViolations(branch, TwoSides.ONE, limits1, branch.getI1(), branch.getP1(), branch.getQ1());
+            detectBranchSideViolations(branch, TwoSides.TWO, limits2, branch.getI2(), branch.getP2(), branch.getQ2());
         }
     }
 
-    private static LimitViolation createLimitViolation(LfBranch branch, String operationalLimitsGroupId, LfBranch.LfLimit limit,
-                                                       LimitViolationType type, double scale, double value,
-                                                       TwoSides side) {
+    private BranchSideInfo getBranchSideInfo(LfBranch branch, TwoSides side) {
+        String id = branch.getMainOriginalId();
+        return switch (branch.getBranchType()) {
+            case LINE -> createBranchSideInfo(iidmNetwork.getLine(id), side, id);
+            case TRANSFO_2 -> createBranchSideInfo(iidmNetwork.getTwoWindingsTransformer(id), side, id);
+            case TRANSFO_3_LEG_1, TRANSFO_3_LEG_2, TRANSFO_3_LEG_3 -> {
+                if (side == TwoSides.TWO) {
+                    yield null;
+                }
+                ThreeWindingsTransformer transformer = iidmNetwork.getThreeWindingsTransformer(id);
+                ThreeSides originalSide = branch.getOriginalSide().orElseThrow();
+                ThreeWindingsTransformer.Leg leg = transformer.getLeg(originalSide);
+                yield new BranchSideInfo(transformer.getId(), originalSide, getNominalV(leg.getTerminal()),
+                        leg.getAllSelectedOperationalLimitsGroups());
+            }
+            case BOUNDARY_LINE -> {
+                if (side == TwoSides.TWO) {
+                    yield null;
+                }
+                BoundaryLine boundaryLine = iidmNetwork.getBoundaryLine(id);
+                yield new BranchSideInfo(boundaryLine.getId(), side.toThreeSides(), getNominalV(boundaryLine.getTerminal()),
+                        boundaryLine.getAllSelectedOperationalLimitsGroups());
+            }
+            case TIE_LINE -> {
+                TieLine tieLine = iidmNetwork.getTieLine(id);
+                BoundaryLine boundaryLine = side == TwoSides.ONE ? tieLine.getBoundaryLine1() : tieLine.getBoundaryLine2();
+                yield new BranchSideInfo(tieLine.getId(), side.toThreeSides(), getNominalV(boundaryLine.getTerminal()),
+                        boundaryLine.getAllSelectedOperationalLimitsGroups());
+            }
+            case SWITCH -> null;
+        };
+    }
+
+    private static BranchSideInfo createBranchSideInfo(Branch<?> branch, TwoSides side, String subjectId) {
+        return new BranchSideInfo(subjectId, side.toThreeSides(), getNominalV(branch.getTerminal(side)),
+                branch.getAllSelectedOperationalLimitsGroups(side));
+    }
+
+    private static double getNominalV(Terminal terminal) {
+        return terminal.getVoltageLevel().getNominalV();
+    }
+
+    private static List<OperationalLimitsGroup> getLimitsGroups(BranchSideInfo branchSideInfo, LimitType type) {
+        // Keep the same hash-map iteration order as the former LfBranch limit adapter.
+        return branchSideInfo.limitsGroups().stream()
+                .filter(group -> group.getLoadingLimits(type).isPresent())
+                .collect(Collectors.toMap(OperationalLimitsGroup::getId, group -> group))
+                .values().stream().toList();
+    }
+
+    private void detectBranchViolations(BranchSideInfo branchSideInfo, double value, LimitType type) {
+        for (OperationalLimitsGroup limitsGroup : getLimitsGroups(branchSideInfo, type)) {
+            LoadingLimits loadingLimits = limitsGroup.getLoadingLimits(type).orElseThrow();
+            LimitViolation limitViolation = createLimitViolation(branchSideInfo, limitsGroup.getId(), loadingLimits, type, value);
+            if (limitViolation != null) {
+                addBranchLimitViolation(limitViolation);
+            }
+        }
+    }
+
+    private LimitViolation createLimitViolation(BranchSideInfo branchSideInfo, String operationalLimitsGroupId,
+                                                LoadingLimits loadingLimits, LimitType type, double value) {
+        double scale = getScaleForLimitType(type, branchSideInfo.nominalV());
+        double toPerUnit = 1.0 / scale;
+        double[] limitScalings = LimitScalingManager.createLimitScalings(limitScalingManager, loadingLimits, branchSideInfo.nominalV());
+        List<LoadingLimits.TemporaryLimit> temporaryLimits = new ArrayList<>(loadingLimits.getTemporaryLimits());
+        int previousDuration = 0;
+        boolean hasTemporaryLimit = false;
+
+        // IIDM temporary limits are in descending duration order. The former LfLimitsGroup reversed them and then
+        // shifted the acceptable durations; reproduce that behavior without storing LfLimit objects.
+        for (int i = temporaryLimits.size() - 1; i >= 0; i--) {
+            LoadingLimits.TemporaryLimit temporaryLimit = temporaryLimits.get(i);
+            if (temporaryLimit.getAcceptableDuration() != 0) {
+                double scaling = getScaling(limitScalings, i + 1);
+                double scaledValue = temporaryLimit.getValue() * toPerUnit * scaling;
+                if (isViolation(value, type, scaledValue)) {
+                    return buildLimitViolation(branchSideInfo, operationalLimitsGroupId, type, temporaryLimit.getName(),
+                            previousDuration, temporaryLimit.getValue(), scaling, value, scale);
+                }
+                previousDuration = temporaryLimit.getAcceptableDuration();
+                hasTemporaryLimit = true;
+            }
+        }
+
+        double scaling = getScaling(limitScalings, 0);
+        double scaledValue = loadingLimits.getPermanentLimit() * toPerUnit * scaling;
+        if (isViolation(value, type, scaledValue)) {
+            return buildLimitViolation(branchSideInfo, operationalLimitsGroupId, type, loadingLimits.getPermanentLimitName(),
+                    hasTemporaryLimit ? previousDuration : Integer.MAX_VALUE, loadingLimits.getPermanentLimit(), scaling, value, scale);
+        }
+        return null;
+    }
+
+    private static LimitViolation buildLimitViolation(BranchSideInfo branchSideInfo, String operationalLimitsGroupId,
+                                                      LimitType type, String limitName, int acceptableDuration,
+                                                      double originalLimit, double scaling, double value, double scale) {
         return new LimitViolationBuilder()
-                .subject(branch.getMainOriginalId())
+                .subject(branchSideInfo.subjectId())
                 .operationalLimitsGroupId(operationalLimitsGroupId)
-                .type(type)
-                .limitName(limit.getName())
-                .duration(limit.getAcceptableDuration())
-                .limit(limit.getValue() * scale)
-                .scaling(limit.getScaling())
+                .type(getLimitViolationType(type))
+                .limitName(limitName)
+                .duration(acceptableDuration)
+                .limit(originalLimit)
+                .scaling(scaling)
                 .value(value * scale)
-                .side(branch.getOriginalSide().orElse(side.toThreeSides()))
+                .side(branchSideInfo.originalSide())
                 .build();
+    }
+
+    private static LimitViolationType getLimitViolationType(LimitType type) {
+        return switch (type) {
+            case CURRENT -> LimitViolationType.CURRENT;
+            case ACTIVE_POWER -> LimitViolationType.ACTIVE_POWER;
+            case APPARENT_POWER -> LimitViolationType.APPARENT_POWER;
+            default -> throw new UnsupportedOperationException(String.format("Getting %s limits is not supported.", type.name()));
+        };
+    }
+
+    private static boolean isViolation(double value, LimitType type, double scaledLimit) {
+        return switch (type) {
+            case CURRENT, APPARENT_POWER -> value > scaledLimit;
+            case ACTIVE_POWER -> Math.abs(value) > scaledLimit;
+            default -> throw new UnsupportedOperationException(String.format("Getting %s limits is not supported.", type.name()));
+        };
+    }
+
+    private static double getScaling(double[] limitScalings, int index) {
+        return limitScalings.length == 0 ? 1.0 : limitScalings[index];
+    }
+
+    private static double getScaleForLimitType(LimitType type, double nominalV) {
+        return switch (type) {
+            case ACTIVE_POWER, APPARENT_POWER -> PerUnit.SB;
+            case CURRENT -> PerUnit.ib(nominalV);
+            default -> throw new UnsupportedOperationException(String.format("Getting scale for limit type %s is not supported.", type));
+        };
     }
 
     /**

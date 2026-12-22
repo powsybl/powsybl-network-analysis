@@ -8,16 +8,15 @@
 package com.powsybl.na.network.impl;
 
 import com.powsybl.commons.report.ReportNode;
-import com.powsybl.iidm.network.LimitType;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.na.commons.Evaluable;
+import com.powsybl.na.network.LfBranch;
 import com.powsybl.na.network.LfNetwork;
 import com.powsybl.na.network.LfNetworkParameters;
 import com.powsybl.na.test.networks.NodeBreakerNetworkFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -51,8 +50,8 @@ class LfSwitchTest {
         assertEquals(Double.NaN, lfSwitch.getP2().eval());
         assertEquals(Double.NaN, lfSwitch.getI1().eval());
         assertEquals(Double.NaN, lfSwitch.getI2().eval());
-        assertEquals(Collections.emptyList(), lfSwitch.getLimits1(LimitType.CURRENT, null));
-        assertEquals(Collections.emptyList(), lfSwitch.getLimits2(LimitType.CURRENT, null));
+        assertEquals(LfBranch.SensibleLimit.EMPTY, lfSwitch.getSensibleLimit1());
+        assertEquals(LfBranch.SensibleLimit.EMPTY, lfSwitch.getSensibleLimit2());
     }
 
     @Test

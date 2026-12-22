@@ -15,12 +15,8 @@ import com.powsybl.na.network.util.NetworkStateBranchFlows;
 import com.powsybl.security.results.BranchResult;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Function;
-import java.util.function.Supplier;
-import java.util.stream.Collectors;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
@@ -99,32 +95,19 @@ public class LfBoundaryLineBranch extends AbstractImpedantLfBranch {
         return List.of(buildBranchResult(branchFlows, currentScale, currentScale, Double.NaN, Double.NaN));
     }
 
-    private <T extends LoadingLimits> Supplier<Map<String, T>> toMapIndexedByOperationalLimitsGroupId(Function<OperationalLimitsGroup, Optional<T>> limitsGetter) {
-        return () -> getBoundaryLine()
-                .getAllSelectedOperationalLimitsGroups()
-                .stream()
-                .filter(o -> limitsGetter.apply(o).isPresent())
-                .collect(Collectors.toMap(OperationalLimitsGroup::getId, o -> limitsGetter.apply(o).orElseThrow()));
+    @Override
+    protected List<OperationalLimitsGroup> getOperationalLimitsGroups(TwoSides side) {
+        return side == TwoSides.ONE ? getBoundaryLine().getAllSelectedOperationalLimitsGroups() : List.of();
     }
 
     @Override
-    public List<LfLimitsGroup> getLimits1(final LimitType type, LimitScalingManager limitScalingManager) {
-        switch (type) {
-            case ACTIVE_POWER:
-                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getActivePowerLimits), limitScalingManager);
-            case APPARENT_POWER:
-                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getApparentPowerLimits), limitScalingManager);
-            case CURRENT:
-                return getLimits1(type, toMapIndexedByOperationalLimitsGroupId(OperationalLimitsGroup::getCurrentLimits), limitScalingManager);
-            case VOLTAGE:
-            default:
-                throw new UnsupportedOperationException(String.format("Getting %s limits is not supported.", type.name()));
-        }
+    protected double getNominalV(TwoSides side) {
+        return side == TwoSides.ONE ? getBoundaryLine().getTerminal().getVoltageLevel().getNominalV() : bus2.getNominalV();
     }
 
     @Override
     public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits) {
-        return createLimitScalings(limitScalingManager, limits, getBoundaryLine().getTerminal().getVoltageLevel().getNominalV());
+        return LimitScalingManager.createLimitScalings(limitScalingManager, limits, getBoundaryLine().getTerminal().getVoltageLevel().getNominalV());
     }
 
     @Override

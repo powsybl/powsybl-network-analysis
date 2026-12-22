@@ -9,13 +9,13 @@ package com.powsybl.na.network.impl;
 
 import com.powsybl.iidm.network.*;
 import com.powsybl.na.commons.Evaluable;
+import com.powsybl.na.commons.PerUnit;
 import com.powsybl.na.network.*;
 import net.jafama.FastMath;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.*;
-import java.util.function.Supplier;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
@@ -28,17 +28,9 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
 
     protected final LfBus bus2;
 
-    private List<LfLimitsGroup> currentLimits1;
+    private SensibleLimit sensibleLimit1 = SensibleLimit.noLimits();
 
-    private List<LfLimitsGroup> activePowerLimits1;
-
-    private List<LfLimitsGroup> apparentPowerLimits1;
-
-    private List<LfLimitsGroup> currentLimits2;
-
-    private List<LfLimitsGroup> activePowerLimits2;
-
-    private List<LfLimitsGroup> apparentPowerLimits2;
+    private SensibleLimit sensibleLimit2 = SensibleLimit.noLimits();
 
     protected final PiModel piModel;
 
@@ -71,7 +63,9 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
 
     private double dummyQ = Double.NaN;
 
-    private static final String LIMIT_TYPE_UNSUPPORTED_TEMPLATE = "Getting %s limits is not supported.";
+    private static final double UNDEFINED_LIMIT = 1.0e6;
+
+    private static final double ASSUMED_POWER_FACTOR = 1.0;
 
     protected AbstractLfBranch(LfNetwork network, LfBus bus1, LfBus bus2, PiModel piModel, LfNetworkParameters parameters) {
         super(network);
@@ -106,6 +100,8 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
         this.voltageControlEnabled = other.voltageControlEnabled;
         this.dummyP = other.dummyP;
         this.dummyQ = other.dummyQ;
+        this.sensibleLimit1 = other.sensibleLimit1.copy();
+        this.sensibleLimit2 = other.sensibleLimit2.copy();
     }
 
     @Override
@@ -128,141 +124,95 @@ public abstract class AbstractLfBranch extends AbstractElement implements LfBran
         return bus2;
     }
 
-    private List<LfLimitsGroup> getLimits1(LimitType type) {
-        switch (type) {
-            case ACTIVE_POWER -> {
-                return activePowerLimits1;
-            }
-            case APPARENT_POWER -> {
-                return apparentPowerLimits1;
-            }
-            case CURRENT -> {
-                return currentLimits1;
-            }
-            default -> throw new UnsupportedOperationException(String.format(LIMIT_TYPE_UNSUPPORTED_TEMPLATE, type.name()));
-        }
+    protected abstract List<OperationalLimitsGroup> getOperationalLimitsGroups(TwoSides side);
+
+    protected abstract double getNominalV(TwoSides side);
+
+    @Override
+    public void initializeSensibleLimits(LimitScalingManager limitScalingManager) {
+        sensibleLimit1 = bus1 == null ? SensibleLimit.noLimits() : computeSensibleLimit(TwoSides.ONE, limitScalingManager);
+        sensibleLimit2 = bus2 == null ? SensibleLimit.noLimits() : computeSensibleLimit(TwoSides.TWO, limitScalingManager);
     }
 
-    private void setLimits1(LimitType type, List<LfLimitsGroup> limits) {
-        switch (type) {
-            case ACTIVE_POWER -> activePowerLimits1 = limits;
-            case APPARENT_POWER -> apparentPowerLimits1 = limits;
-            case CURRENT -> currentLimits1 = limits;
-            default -> throw new UnsupportedOperationException(String.format(LIMIT_TYPE_UNSUPPORTED_TEMPLATE, type.name()));
-        }
+    @Override
+    public SensibleLimit getSensibleLimit1() {
+        return sensibleLimit1;
     }
 
-    private <T extends LoadingLimits> List<LfLimitsGroup> createLimits(Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager, TwoSides side) {
-        // It is possible to apply the scalings here since the only supported ContingencyContext for LimitScaling is ALL.
-        Map<String, T> allSelectedLoadingLimits = loadingLimitsSupplier.get(); // Map of all selected loading limits indexed by their operational limits group id
-        List<LfLimitsGroup> limits = new ArrayList<>();
-        for (Map.Entry<String, T> loadingLimitsEntry : allSelectedLoadingLimits.entrySet()) {
-            T loadingLimits = loadingLimitsEntry.getValue();
-            String operationalLimitsGroupId = loadingLimitsEntry.getKey();
-            limits.add(LfLimitsGroup.createSortedLimitsList(loadingLimits,
-                    operationalLimitsGroupId,
-                    side == TwoSides.ONE ? bus1 : bus2,
-                    getLimitScalings(side, limitScalingManager, loadingLimits)));
-        }
-        return limits;
+    @Override
+    public SensibleLimit getSensibleLimit2() {
+        return sensibleLimit2;
     }
 
-    /**
-     * <p>Create the list of the limit scalings to use for each limit:
-     * <ul>
-     *  <li>the value for the permanent limit is stored at index 0, values for the temporary limits are stored from index 1;</li>
-     *  <li>if no scaling is detected for a limit, the corresponding value is set to 1;</li>
-     *  <li>if several LimitScalings are applicable for the same limit, the last one is used;</li>
-     * </ul></p>
-     * <p>This method may return an empty list when no scaling apply.</p>
-     */
-    protected static double[] createLimitScalings(LimitScalingManager limitScalingManager, LoadingLimits limits, double nominalV) {
-        if (limits == null) {
-            return new double[] {};
+    private SensibleLimit computeSensibleLimit(TwoSides side, LimitScalingManager limitScalingManager) {
+        return new SensibleLimit(
+                computeMinLimit(LimitType.CURRENT, side, limitScalingManager, false),
+                computeMinLimit(LimitType.ACTIVE_POWER, side, limitScalingManager, false),
+                computeMinLimit(LimitType.APPARENT_POWER, side, limitScalingManager, false));
+    }
+
+    @Override
+    public double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits) {
+        return LimitScalingManager.createLimitScalings(limitScalingManager, limits, getNominalV(side));
+    }
+
+    @Override
+    public double getMinLoadingLimit() {
+        return Math.min(getMinLoadingLimitSide(TwoSides.ONE), getMinLoadingLimitSide(TwoSides.TWO));
+    }
+
+    private double getMinLoadingLimitSide(TwoSides side) {
+        double min = computeMinLimit(LimitType.APPARENT_POWER, side, null, true);
+        min = Math.min(min, computeMinLimit(LimitType.ACTIVE_POWER, side, null, true) / ASSUMED_POWER_FACTOR);
+        return Math.min(min, computeMinLimit(LimitType.CURRENT, side, null, true));
+    }
+
+    private double computeMinLimit(LimitType type, TwoSides side, LimitScalingManager limitScalingManager,
+                                   boolean positiveFiniteOnly) {
+        List<OperationalLimitsGroup> limitsGroups = getOperationalLimitsGroups(side);
+        if (limitsGroups.isEmpty()) {
+            return positiveFiniteOnly ? UNDEFINED_LIMIT : Double.POSITIVE_INFINITY;
         }
-        if (limits.getLimitType() != LimitType.CURRENT) {
-            return new double[] {};
-        }
-        if (limitScalingManager == null || limitScalingManager.isEmpty()) {
-            return new double[] {};
-        }
-        // Initialize the array of the scalings with 1s
-        double[] limitScalings = new double[limits.getTemporaryLimits().size() + 1];
-        Arrays.fill(limitScalings, 1.);
-        for (LimitScalingManager.TerminalLimitScaling terminalLimitScaling : limitScalingManager.getTerminalLimitScalings()) {
-            if (terminalLimitScaling.nominalV().contains(nominalV)) {
-                if (terminalLimitScaling.isPermanent()) {
-                    limitScalings[0] = terminalLimitScaling.scaling();
+        double toPerUnit = getScaleForLimitType(type, getNominalV(side));
+        double min = Double.POSITIVE_INFINITY;
+        for (OperationalLimitsGroup limitsGroup : limitsGroups) {
+            LoadingLimits loadingLimits = limitsGroup.getLoadingLimits(type).orElse(null);
+            if (loadingLimits == null) {
+                continue;
+            }
+            double[] limitScalings = LimitScalingManager.createLimitScalings(limitScalingManager, loadingLimits, getNominalV(side));
+            min = updateMin(min, loadingLimits.getPermanentLimit() * toPerUnit * getScaling(limitScalings, 0), positiveFiniteOnly);
+            int i = 0;
+            for (LoadingLimits.TemporaryLimit temporaryLimit : loadingLimits.getTemporaryLimits()) {
+                if (temporaryLimit.getAcceptableDuration() != 0) {
+                    min = updateMin(min, temporaryLimit.getValue() * toPerUnit * getScaling(limitScalings, i + 1), positiveFiniteOnly);
                 }
-                if (terminalLimitScaling.acceptableDuration() != null) {
-                    int i = 1; // temporary limit's scalings will be stored starting from index 1
-                    for (LoadingLimits.TemporaryLimit temporaryLimit : limits.getTemporaryLimits()) {
-                        if (terminalLimitScaling.acceptableDuration().contains(temporaryLimit.getAcceptableDuration())) {
-                            limitScalings[i] = terminalLimitScaling.scaling();
-                        }
-                        i++;
-                    }
-                }
+                i++;
             }
         }
-        return limitScalings;
+        if (positiveFiniteOnly && min == Double.POSITIVE_INFINITY) {
+            return UNDEFINED_LIMIT;
+        }
+        return min;
     }
 
-    /**
-     * Without a limit scaling manager, limits are built but not stored (cached),
-     * so that a caller that is not aware of limit scalings (for instance the zero impedance network spanning tree)
-     * does not force a storage of unscaled limits that would
-     * then be returned to callers that require scaled limits (security analysis).
-     */
-    public <T extends LoadingLimits> List<LfLimitsGroup> getLimits1(LimitType type, Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager) {
-        if (limitScalingManager == null) {
-            return createLimits(loadingLimitsSupplier, null, TwoSides.ONE);
+    private static double updateMin(double min, double value, boolean positiveFiniteOnly) {
+        if (Double.isNaN(value) || positiveFiniteOnly && (!Double.isFinite(value) || value <= 0.0)) {
+            return min;
         }
-        List<LfLimitsGroup> limits = getLimits1(type);
-        if (limits == null) {
-            limits = createLimits(loadingLimitsSupplier, limitScalingManager, TwoSides.ONE);
-            setLimits1(type, limits);
-        }
-        return limits;
+        return Math.min(min, value);
     }
 
-    private List<LfLimitsGroup> getLimits2(LimitType type) {
-        switch (type) {
-            case ACTIVE_POWER -> {
-                return activePowerLimits2;
-            }
-            case APPARENT_POWER -> {
-                return apparentPowerLimits2;
-            }
-            case CURRENT -> {
-                return currentLimits2;
-            }
-            default -> throw new UnsupportedOperationException(String.format(LIMIT_TYPE_UNSUPPORTED_TEMPLATE, type.name()));
-        }
+    private static double getScaling(double[] limitScalings, int index) {
+        return limitScalings.length == 0 ? 1.0 : limitScalings[index];
     }
 
-    private void setLimits2(LimitType type, List<LfLimitsGroup> limits) {
-        switch (type) {
-            case ACTIVE_POWER -> activePowerLimits2 = limits;
-            case APPARENT_POWER -> apparentPowerLimits2 = limits;
-            case CURRENT -> currentLimits2 = limits;
-            default -> throw new UnsupportedOperationException(String.format(LIMIT_TYPE_UNSUPPORTED_TEMPLATE, type.name()));
-        }
-    }
-
-    /**
-     * See {@link #getLimits1(LimitType, Supplier, LimitScalingManager)}.
-     */
-    public <T extends LoadingLimits> List<LfLimitsGroup> getLimits2(LimitType type, Supplier<Map<String, T>> loadingLimitsSupplier, LimitScalingManager limitScalingManager) {
-        if (limitScalingManager == null) {
-            return createLimits(loadingLimitsSupplier, null, TwoSides.TWO);
-        }
-        var limits = getLimits2(type);
-        if (limits == null) {
-            limits = createLimits(loadingLimitsSupplier, limitScalingManager, TwoSides.TWO);
-            setLimits2(type, limits);
-        }
-        return limits;
+    private static double getScaleForLimitType(LimitType type, double nominalV) {
+        return switch (type) {
+            case ACTIVE_POWER, APPARENT_POWER -> 1.0 / PerUnit.SB;
+            case CURRENT -> 1.0 / PerUnit.ib(nominalV);
+            default -> throw new UnsupportedOperationException(String.format("Getting scale for limit type %s is not supported.", type));
+        };
     }
 
     @Override

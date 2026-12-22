@@ -410,6 +410,8 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
             // this is a difference with dc security analysis
             cleanContingencies(lfNetwork, propagatedContingencies);
 
+            var preContingencyLimitViolationManager = new LimitViolationManager(network, lfNetwork, limitScalings);
+
             // compute the pre-contingency states
             double[] preContingencyStates = WoodburyEngine.runDcLoadFlowWithModifiedTargetVector(context, new DisabledNetwork(), reportNode);
             // create workingContingencyStates that will be a working copy of pre-contingency states
@@ -433,7 +435,6 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
             preContingencyNetworkResult.update(branchFlows);
 
             // detect violations
-            var preContingencyLimitViolationManager = new LimitViolationManager(limitScalings);
             preContingencyLimitViolationManager.detectViolations(lfNetwork, branchFlows);
             WoodburyContext woodburyContext = new WoodburyContext(context, operatorStrategiesByContingencyId, lfActionById, createResultExtension,
                     securityAnalysisParameters.getIncreasedViolationsParameters(), limitScalings,

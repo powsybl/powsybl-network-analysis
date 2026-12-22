@@ -7,7 +7,6 @@
  */
 package com.powsybl.na.network;
 
-import com.powsybl.iidm.network.LimitType;
 import org.jgrapht.Graph;
 import org.jgrapht.Graphs;
 import org.jgrapht.alg.connectivity.ConnectivityInspector;
@@ -17,15 +16,11 @@ import org.jgrapht.graph.AsSubgraph;
 import org.jgrapht.graph.WeightedPseudograph;
 
 import java.util.*;
-import java.util.function.BiFunction;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 public class LfZeroImpedanceNetwork {
-
-    private static final double UNDEFINED_LIMIT = 1.0e6;
-    private static final double ASSUMED_POWER_FACTOR = 1.0;
 
     private final LfNetwork network;
 
@@ -120,35 +115,7 @@ public class LfZeroImpedanceNetwork {
     }
 
     private static double computeZeroImpedanceWeight(LfBranch branch) {
-        return getMinLoadingLimit(branch);
-    }
-
-    private static double getMinLoadingLimit(LfBranch branch) {
-        return Math.min(getMinLoadingLimitSide(branch::getLimits1),
-                getMinLoadingLimitSide(branch::getLimits2));
-    }
-
-    private static double getMinLoadingLimitSide(BiFunction<LimitType, LimitScalingManager, List<LfBranch.LfLimitsGroup>> limits) {
-        double min = getMinLoadingLimitGroup(limits.apply(LimitType.APPARENT_POWER, null));
-        min = Math.min(min, activePowerToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.ACTIVE_POWER, null))));
-        return Math.min(min, currentToApparentPower(getMinLoadingLimitGroup(limits.apply(LimitType.CURRENT, null))));
-    }
-
-    private static double getMinLoadingLimitGroup(List<LfBranch.LfLimitsGroup> limitsGroup) {
-        return limitsGroup.stream()
-                .flatMap(limitGroup -> limitGroup.getSortedLimits().stream())
-                .mapToDouble(LfBranch.LfLimit::getValue)
-                .filter(limitValue -> Double.isFinite(limitValue) && limitValue > 0.0)
-                .min().orElse(UNDEFINED_LIMIT);
-    }
-
-    private static double activePowerToApparentPower(double activePowerPu) {
-        return activePowerPu / ASSUMED_POWER_FACTOR;
-    }
-
-    private static double currentToApparentPower(double currentLimitPu) {
-        // At nominal voltage, the current limit per unit is equal to the apparent power limit per unit
-        return currentLimitPu;
+        return branch.getMinLoadingLimit();
     }
 
     @SuppressWarnings("unchecked")

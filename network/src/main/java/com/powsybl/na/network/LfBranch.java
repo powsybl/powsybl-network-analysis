@@ -8,13 +8,11 @@
 package com.powsybl.na.network;
 
 import com.powsybl.commons.PowsyblException;
-import com.powsybl.iidm.network.LimitType;
 import com.powsybl.iidm.network.LoadingLimits;
 import com.powsybl.iidm.network.PhaseTapChanger;
 import com.powsybl.iidm.network.ThreeSides;
 import com.powsybl.iidm.network.TwoSides;
 import com.powsybl.na.commons.Evaluable;
-import com.powsybl.na.commons.PerUnit;
 import com.powsybl.na.network.util.NetworkStateBranchFlows;
 import com.powsybl.security.results.BranchResult;
 
@@ -39,120 +37,38 @@ public interface LfBranch extends LfElement, LfCopyable<LfBranch, LfNetwork> {
     record LfBranchResults(double p1, double p2, double q1, double q2, double i1, double i2) {
     }
 
-    class LfLimitsGroup {
+    /**
+     * Lowest scaled limit of each supported flow type on one branch side, in per-unit.
+     * A positive infinite value means that no limit of the corresponding type exists.
+     */
+    record SensibleLimit(double current, double activePower, double apparentPower) {
 
-        private final List<LfLimit> sortedLimits;
+        public static final SensibleLimit EMPTY = new SensibleLimit(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY,
+                Double.POSITIVE_INFINITY);
 
-        private final String operationalLimitsGroupId;
-
-        public LfLimitsGroup(List<LfLimit> sortedLimits, String operationalLimitsGroupId) {
-            this.sortedLimits = sortedLimits;
-            this.operationalLimitsGroupId = operationalLimitsGroupId;
+        public static SensibleLimit noLimits() {
+            return new SensibleLimit(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY);
         }
 
-        public String getOperationalLimitsGroupId() {
-            return operationalLimitsGroupId;
+        public SensibleLimit copy() {
+            return new SensibleLimit(current, activePower, apparentPower);
         }
 
-        public List<LfLimit> getSortedLimits() {
-            return sortedLimits;
+        public boolean isEmpty() {
+            return current == Double.POSITIVE_INFINITY && activePower == Double.POSITIVE_INFINITY
+                    && apparentPower == Double.POSITIVE_INFINITY;
         }
 
-        private static double getScaleForLimitType(LimitType type, LfBus bus) {
-            return switch (type) {
-                case ACTIVE_POWER, APPARENT_POWER -> 1.0 / PerUnit.SB;
-                case CURRENT -> 1.0 / PerUnit.ib(bus.getNominalV());
-                default ->
-                        throw new UnsupportedOperationException(String.format("Getting scale for limit type %s is not supported.", type));
-            };
+        public boolean hasCurrentLimit() {
+            return current != Double.POSITIVE_INFINITY;
         }
 
-        /**
-         * Create the list of LfLimits from a LoadingLimits and a list of scalings.
-         * The resulting list will contain the permanent limit
-         * This list is returned in a LfLimitsGroup object
-         */
-        public static LfLimitsGroup createSortedLimitsList(LoadingLimits loadingLimits, String operationalLimitsGroupId, LfBus bus, double[] limitScalings) {
-            List<LfLimit> sortedLimits = new ArrayList<>(3);
-            if (loadingLimits != null) {
-                double toPerUnit = getScaleForLimitType(loadingLimits.getLimitType(), bus);
-
-                int i = 0;
-                for (LoadingLimits.TemporaryLimit temporaryLimit : loadingLimits.getTemporaryLimits()) {
-                    if (temporaryLimit.getAcceptableDuration() != 0) {
-                        // it is not useful to add a limit with acceptable duration equal to zero as the only value plausible
-                        // for this limit is infinity.
-                        // https://javadoc.io/doc/com.powsybl/powsybl-core/latest/com/powsybl/iidm/network/CurrentLimits.html
-                        double scaling = limitScalings.length == 0 ? 1d : limitScalings[i + 1]; // Temporary limit's scalings are stored starting from index 1 in `limitScalings`
-                        double originalValuePerUnit = temporaryLimit.getValue() * toPerUnit;
-                        sortedLimits.add(0, LfLimit.createTemporaryLimit(temporaryLimit.getName(), temporaryLimit.getAcceptableDuration(),
-                                originalValuePerUnit, scaling));
-                    }
-                    i++;
-                }
-                double scaling = limitScalings.length == 0 ? 1d : limitScalings[0];
-                sortedLimits.add(LfLimit.createPermanentLimit(loadingLimits.getPermanentLimitName(), loadingLimits.getPermanentLimit() * toPerUnit, scaling));
-            }
-            if (sortedLimits.size() > 1) {
-                // we only make that fix if there is more than a permanent limit attached to the branch.
-                for (int i = sortedLimits.size() - 1; i > 0; i--) {
-                    // From the permanent limit to the most serious temporary limit.
-                    sortedLimits.get(i).setAcceptableDuration(sortedLimits.get(i - 1).getAcceptableDuration());
-                }
-                sortedLimits.get(0).setAcceptableDuration(0);
-            }
-            return new LfLimitsGroup(sortedLimits, operationalLimitsGroupId);
+        public boolean hasActivePowerLimit() {
+            return activePower != Double.POSITIVE_INFINITY;
         }
 
-    }
-
-    class LfLimit {
-
-        private final String name;
-
-        private int acceptableDuration;
-
-        private final double value;
-
-        private final double scaling;
-
-        public LfLimit(String name, int acceptableDuration, double value, double scaling) {
-            this.name = name;
-            this.acceptableDuration = acceptableDuration;
-            this.value = value;
-            this.scaling = scaling;
-        }
-
-        public static LfLimit createTemporaryLimit(String name, int acceptableDuration, double originalValuePerUnit, Double scaling) {
-            return new LfLimit(name, acceptableDuration, originalValuePerUnit, scaling);
-        }
-
-        public static LfLimit createPermanentLimit(String permanentLimitName, double originalValuePerUnit, Double scaling) {
-            return new LfLimit(permanentLimitName, Integer.MAX_VALUE, originalValuePerUnit, scaling);
-        }
-
-        public String getName() {
-            return name;
-        }
-
-        public int getAcceptableDuration() {
-            return acceptableDuration;
-        }
-
-        public double getValue() {
-            return value;
-        }
-
-        public double getScaledValue() {
-            return value * scaling;
-        }
-
-        public void setAcceptableDuration(int acceptableDuration) {
-            this.acceptableDuration = acceptableDuration;
-        }
-
-        public double getScaling() {
-            return scaling;
+        public boolean hasApparentPowerLimit() {
+            return apparentPower != Double.POSITIVE_INFINITY;
         }
     }
 
@@ -279,13 +195,15 @@ public interface LfBranch extends LfElement, LfCopyable<LfBranch, LfNetwork> {
 
     List<Evaluable> getAdditionalClosedQ2();
 
-    List<LfLimitsGroup> getLimits1(LimitType type, LimitScalingManager limitScalingManager);
+    SensibleLimit getSensibleLimit1();
 
-    default List<LfLimitsGroup> getLimits2(LimitType type, LimitScalingManager limitScalingManager) {
-        return Collections.emptyList();
-    }
+    SensibleLimit getSensibleLimit2();
+
+    void initializeSensibleLimits(LimitScalingManager limitScalingManager);
 
     double[] getLimitScalings(TwoSides side, LimitScalingManager limitScalingManager, LoadingLimits limits);
+
+    double getMinLoadingLimit();
 
     void updateState(LfNetworkStateUpdateParameters parameters, LfNetworkUpdateReport updateReport);
 

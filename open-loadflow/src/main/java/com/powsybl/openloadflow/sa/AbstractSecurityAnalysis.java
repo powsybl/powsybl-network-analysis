@@ -486,12 +486,13 @@ public abstract class AbstractSecurityAnalysis<V extends Enum<V> & Quantity, E e
             ReportNode preContSimReportNode = LfReports.createPreContingencySimulation(networkReportNode);
             lfNetwork.setReportNode(preContSimReportNode);
 
+            var preContingencyLimitViolationManager = new LimitViolationManager(network, lfNetwork, limitScalings);
+
             // run pre-contingency simulation
             R preContingencyLoadFlowResult = createLoadFlowEngine(context)
                     .run();
 
             boolean preContingencyComputationOk = preContingencyLoadFlowResult.isSuccess();
-            var preContingencyLimitViolationManager = new LimitViolationManager(limitScalings);
             List<PostContingencyResult> postContingencyResults = new ArrayList<>();
             var preContingencyNetworkResult = new PreContingencyNetworkResult(lfNetwork, monitorIndex, createResultExtension);
             List<OperatorStrategyResult> operatorStrategyResults = new ArrayList<>();

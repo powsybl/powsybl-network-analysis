@@ -27,8 +27,8 @@ import static com.powsybl.na.commons.Markers.PERFORMANCE_MARKER;
  *
  * <p>The copy can be taken on a freshly built network or on a solved one (the simulation state is
  * preserved). Solver injected evaluables are reset to their defaults and lazily computed structures
- * (connectivity, zero impedance networks, slack and reference bus selection, limits caches) are
- * left to be recomputed by the copy.</p>
+ * (connectivity, zero impedance networks, slack and reference bus selection) are left to be recomputed
+ * by the copy. Sensible limits are copied with the branch state.</p>
  *
  * @author Gautier Bureau {@literal <gautier.bureau at rte-france.com>}
  */
