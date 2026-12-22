@@ -411,12 +411,11 @@ class OpenStateEstimationProviderTest {
 
         runner.estimate(network, network.getVariantManager().getWorkingVariantId(), runParameters);
 
-        String report = LoadFlowAssert.reportToString(reportNode);
-        assertTrue(report.contains("""
+        LoadFlowAssert.assertReportContainsMultiline("""
                          + Iteration 1: objective function value=677133.808756, largest state change=0.304913 (BUS_PHI of bus VL14_0)
                             Step size: 0.655926 (largest state change above the maximum step 0.2)
-                """), report);
-        assertTrue(report.contains("State estimation completed successfully"), report);
+                """, reportNode);
+        assertTrue(LoadFlowAssert.reportToString(reportNode).contains("State estimation completed successfully"));
     }
 
     @Test
