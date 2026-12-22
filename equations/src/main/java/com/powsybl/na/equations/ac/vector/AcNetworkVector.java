@@ -218,7 +218,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
     public void updateOpenBranches(double[] state) {
         for (int branchNum = 0; branchNum < branchVector.getSize(); branchNum++) {
             if (!branchVector.disabled[branchNum]) {
-                if (isBranchConnectedSide1(branchNum) && !isBranchConnectedSide2(branchNum)) {
+                if (!isBranchConnectedSide1(branchNum) && isBranchConnectedSide2(branchNum)) {
                     updateOpenSide1(branchNum, state);
                 } else if (isBranchConnectedSide1(branchNum) && !isBranchConnectedSide2(branchNum)) {
                     updateOpenSide2(branchNum, state);
