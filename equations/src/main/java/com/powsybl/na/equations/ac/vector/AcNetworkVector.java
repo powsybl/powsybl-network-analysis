@@ -220,9 +220,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
             if (!branchVector.disabled[branchNum]) {
                 if (isBranchConnectedSide1(branchNum) && !isBranchConnectedSide2(branchNum)) {
                     updateOpenSide1(branchNum, state);
-                }
-                // Side 2 open: bus2 is disconnected, only bus1 is connected
-                else if (isBranchConnectedSide1(branchNum) && !isBranchConnectedSide2(branchNum)) {
+                } else if (isBranchConnectedSide1(branchNum) && !isBranchConnectedSide2(branchNum)) {
                     updateOpenSide2(branchNum, state);
                 }
             }

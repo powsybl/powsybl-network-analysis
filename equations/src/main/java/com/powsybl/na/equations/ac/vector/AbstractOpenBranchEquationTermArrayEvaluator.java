@@ -9,7 +9,6 @@ package com.powsybl.na.equations.ac.vector;
 
 import com.powsybl.math.matrix.DenseMatrix;
 import com.powsybl.na.equations.Derivative;
-import com.powsybl.na.equations.Variable;
 import com.powsybl.na.equations.VariableSet;
 import com.powsybl.na.equations.ac.AcVariableType;
 
@@ -34,17 +33,17 @@ public abstract class AbstractOpenBranchEquationTermArrayEvaluator
     }
 
     @Override
-    public double calculateSensi(final int branchNum, final DenseMatrix dx, final int column) {
+    public double calculateSensi(int branchNum, DenseMatrix dx, int column) {
         Objects.requireNonNull(dx);
         int connectedBusRow = getConnectedBusRow(branchNum);
         double dConnectedBusV = connectedBusRow != -1 ? dx.get(connectedBusRow, column) : 0;
         return calculateSensi(branchNum, dConnectedBusV);
     }
 
-    protected abstract double calculateSensi(final int branchNum, final double dConnectedBusV);
+    protected abstract double calculateSensi(int branchNum, double dConnectedBusV);
 
     @Override
-    public List<Derivative<AcVariableType>> getDerivatives(final int branchNum) {
+    public List<Derivative<AcVariableType>> getDerivatives(int branchNum) {
         int connectedBusNum = getConnectedBusNum(branchNum);
         List<Derivative<AcVariableType>> derivatives = new ArrayList<>(1);
         derivatives.add(new Derivative<>(
@@ -52,18 +51,14 @@ public abstract class AbstractOpenBranchEquationTermArrayEvaluator
         return derivatives;
     }
 
-    protected abstract int getConnectedBusNum(final int branchNum);
+    protected abstract int getConnectedBusNum(int branchNum);
 
-    protected int getConnectedBusRow(final int branchNum) {
+    private int getConnectedBusRow(int branchNum) {
         int connectedBusNum = getConnectedBusNum(branchNum);
         return connectedBusNum != -1 ? busVector.vRow[connectedBusNum] : -1;
     }
 
-    public double vConnected(final int branchNum) {
+    protected double vConnected(int branchNum) {
         return busVector.v[getConnectedBusNum(branchNum)];
-    }
-
-    public Variable<AcVariableType> getConnectedVVar(final int branchNum) {
-        return variableSet.getVariable(getConnectedBusNum(branchNum), AcVariableType.BUS_V);
     }
 }
