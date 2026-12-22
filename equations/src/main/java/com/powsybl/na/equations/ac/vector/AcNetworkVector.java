@@ -230,7 +230,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
     private void updateOpenSide1(int branchNum, double[] state) {
         // Side 1 is open, bus2 is connected
         double v2 = state[branchVector.v2Row[branchNum]];
-        
+
         // Calculate p2 and its derivative (stored in p2/dp2dv2 since branch is open on side 1)
         branchVector.p2[branchNum] = OpenBranchSide1ActiveFlowEquationTerm.p2(
             branchVector.y[branchNum],
@@ -277,7 +277,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
         // Side 2 is open, bus1 is connected
         double v1 = state[branchVector.v1Row[branchNum]];
         double r1 = branchVector.r1[branchNum];
-        
+
         // Calculate p1 and its derivative (stored in p1/dp1dv1 since branch is open on side 2)
         branchVector.p1[branchNum] = OpenBranchSide2ActiveFlowEquationTerm.p1(
             branchVector.y[branchNum],
