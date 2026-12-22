@@ -84,9 +84,9 @@ class NonImpedantBranchTest extends AbstractLoadFlowNetworkFactory {
         assertVoltageEquals(1, b1);
         assertVoltageEquals(0.858, b2);
         assertVoltageEquals(0.858, b3);
-        assertAngleEquals(13.36967, b1);
-        assertAngleEquals(0, b2);
-        assertAngleEquals(0, b3);
+        assertAngleEquals(0, b1);
+        assertAngleEquals(-13.297871, b2);
+        assertAngleEquals(-13.297871, b3);
 
         assertActivePowerEquals(1.99, l23.getTerminal1());
         assertActivePowerEquals(-1.99, l23.getTerminal2());
@@ -171,9 +171,9 @@ class NonImpedantBranchTest extends AbstractLoadFlowNetworkFactory {
         assertVoltageEquals(1, b1);
         assertVoltageEquals(0.858, b2);
         assertVoltageEquals(0.944, b3);
-        assertAngleEquals(13.36967, b1);
-        assertAngleEquals(0, b2);
-        assertAngleEquals(0, b3);
+        assertAngleEquals(0, b1);
+        assertAngleEquals(-13.297871, b2);
+        assertAngleEquals(-13.297871, b3);
 
         assertActivePowerEquals(1.99, l23.getTerminal1());
         assertActivePowerEquals(-1.99, l23.getTerminal2());

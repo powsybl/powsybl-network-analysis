@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
  */
 public class MostMeshedSlackBusSelector extends AbstractSlackBusSelector {
 
-    // representative of a zero impedance group: highest nominal V, then smallest id
+    // representative of a zero impedance network: highest nominal V, then smallest id
     private static final Comparator<LfBus> REPRESENTATIVE_ORDER = Comparator.comparingDouble(LfBus::getNominalV)
             .reversed()
             .thenComparing(LfBus::getId);

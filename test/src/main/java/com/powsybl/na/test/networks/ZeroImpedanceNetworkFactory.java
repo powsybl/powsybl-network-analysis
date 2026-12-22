@@ -171,7 +171,7 @@ public class ZeroImpedanceNetworkFactory extends AbstractLoadFlowNetworkFactory 
      *                            |       |
      *                            l11     l13
      */
-    public static Network createWith5BusesNonImpedantSubNetwork() {
+    public static Network createWith13BusesNonImpedantSubNetwork() {
         Network network = Network.create("test", "code");
         Bus b1 = createBus(network, "s", "b1");
         Bus b2 = createBus(network, "s", "b2");

@@ -147,7 +147,9 @@ class OpenSecurityAnalysisWithActionsTest extends AbstractOpenSecurityAnalysisTe
         LoadFlowParameters lfParameters = new LoadFlowParameters()
                 .setDistributedSlack(false);
         OpenLoadFlowParameters openLoadFlowParameters = new OpenLoadFlowParameters();
-        openLoadFlowParameters.setReportedFeatures(Set.of(OpenLoadFlowParameters.ReportedFeatures.NEWTON_RAPHSON_SECURITY_ANALYSIS));
+        openLoadFlowParameters.setReportedFeatures(Set.of(OpenLoadFlowParameters.ReportedFeatures.NEWTON_RAPHSON_SECURITY_ANALYSIS))
+                .setSlackBusSelectionMode(SlackBusSelectionMode.NAME)
+                .setSlackBusesIds(List.of("b2_vl_0"));
         lfParameters.addExtension(OpenLoadFlowParameters.class, openLoadFlowParameters);
 
         SecurityAnalysisParameters saParameters = new SecurityAnalysisParameters();

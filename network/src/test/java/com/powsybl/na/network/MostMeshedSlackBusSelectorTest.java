@@ -82,6 +82,6 @@ class MostMeshedSlackBusSelectorTest {
         // node 1 of VL1 is the most meshed (6 branches), but its zero impedance network degree is 3
         // node 0 of VL2 isn't the most meshed (5 branches), but its zero impedance network degree is 4
         LfBus retainedSwitchesSlack = loadAndGetSlackBuses(network, true).getFirst();
-        assertEquals("VL2_0", retainedSwitchesSlack.getId());;
+        assertEquals("VL2_0", retainedSwitchesSlack.getId());
     }
 }

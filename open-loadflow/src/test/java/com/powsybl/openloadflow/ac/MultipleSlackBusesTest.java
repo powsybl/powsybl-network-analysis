@@ -144,6 +144,8 @@ class MultipleSlackBusesTest {
     @MethodSource("allModelTypes")
     void nonImpedantBranchTest(boolean ac) {
         parameters.setDc(!ac);
+        parametersExt.setSlackBusSelectionMode(SlackBusSelectionMode.NAME)
+                .setSlackBusesIds(List.of("VLHV1", "VLHV2")); // these two slack buses are in the same zero impedance network, so MostMeshedSlackBusSelector can only select one of them
         network.getLine("NHV1_NHV2_1")
                 .setR(0)
                 .setX(0);
