@@ -120,14 +120,14 @@ public final class WlsProblem {
      */
     private int[] indexUnknowns() {
         int rowCount = equationSystem.getIndex().getRowCount();
-        boolean[] fixed = new boolean[rowCount];
+        boolean[] fixedRows = new boolean[rowCount];
         int referenceCount = 0;
         for (LfBus bus : network.getBuses()) {
             if (bus.isReference()) {
                 referenceCount++;
                 int row = angleRow(bus);
                 if (row >= 0) {
-                    fixed[row] = true;
+                    fixedRows[row] = true;
                 }
             }
         }
@@ -138,7 +138,7 @@ public final class WlsProblem {
         int[] columns = new int[rowCount];
         int next = 0;
         for (int row = 0; row < rowCount; row++) {
-            columns[row] = fixed[row] ? -1 : next++;
+            columns[row] = fixedRows[row] ? -1 : next++;
         }
         return columns;
     }
@@ -224,17 +224,17 @@ public final class WlsProblem {
      */
     public ScaledJacobian scaleJacobian(Matrix transposedJacobian, boolean withCurrents) {
         // a sparse matrix must be filled column by column, which is the order this iterates in
-        Matrix scaled = matrixFactory.create(unknownCount, sqrtWeight.length, 3 * unknownCount);
+        Matrix scaledMatrix = matrixFactory.create(unknownCount, sqrtWeight.length, 3 * unknownCount);
         boolean[] finite = {true};
         transposedJacobian.iterateNonZeroValue((row, column, value) -> {
             int gainColumn = rowToColumn[row];
             if (gainColumn >= 0 && (withCurrents || !current[column])) {
                 finite[0] &= Double.isFinite(value);
                 // set, not add: only set fills in the start of a skipped (empty) column
-                scaled.set(gainColumn, column, value * sqrtWeight[column]);
+                scaledMatrix.set(gainColumn, column, value * sqrtWeight[column]);
             }
         });
-        return new ScaledJacobian(scaled, finite[0]);
+        return new ScaledJacobian(scaledMatrix, finite[0]);
     }
 
     /**
@@ -287,14 +287,14 @@ public final class WlsProblem {
                 }
             }
         }
-        boolean[] pinned = new boolean[group.length];
+        boolean[] pinnedGroups = new boolean[group.length];
         for (LfBus bus : network.getBuses()) {
             if (bus.isReference() && angleRow(bus) >= 0) {
-                pinned[groupOf(group, bus.getNum())] = true;
+                pinnedGroups[groupOf(group, bus.getNum())] = true;
             }
         }
         return network.getBuses().stream()
-                .filter(bus -> angleRow(bus) >= 0 && !pinned[groupOf(group, bus.getNum())])
+                .filter(bus -> angleRow(bus) >= 0 && !pinnedGroups[groupOf(group, bus.getNum())])
                 .findFirst();
     }
 

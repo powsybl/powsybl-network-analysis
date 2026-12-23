@@ -78,21 +78,14 @@ public class GaussNewton implements WlsSolver {
             double[] residuals = problem.residuals();
             double objective = problem.objective(residuals);
             if (!scaledJacobian.finite() || !Double.isFinite(objective)) {
-                String culprit = scaledJacobian.finite()
-                        ? "The weighted sum of squared residuals"
-                        : "A derivative of the measurement model";
-                return failed(culprit + " is not a finite number, so the iteration cannot continue", iteration);
+                return failed(describeNotFinite(scaledJacobian) + " is not a finite number, so the iteration cannot continue", iteration);
             }
 
             // Gauss-Newton can overshoot once and recover, so only two worse iterations in a row count as divergence
-            if (objective - previousObjective > OBJECTIVE_GROWTH_THRESHOLD * Math.max(previousObjective, 1)) {
-                consecutiveGrowth++;
-                if (consecutiveGrowth >= 2) {
-                    return failed("The weighted sum of squared residuals grew in two successive iterations, to "
-                            + objective + ", so the iteration is diverging", iteration);
-                }
-            } else {
-                consecutiveGrowth = 0;
+            consecutiveGrowth = hasGrown(objective, previousObjective) ? consecutiveGrowth + 1 : 0;
+            if (consecutiveGrowth >= 2) {
+                return failed("The weighted sum of squared residuals grew in two successive iterations, to "
+                        + objective + ", so the iteration is diverging", iteration);
             }
             previousObjective = objective;
 
@@ -105,27 +98,12 @@ public class GaussNewton implements WlsSolver {
                         + e.getMessage(), iteration);
             }
 
-            double maxIncrement = 0;
-            int largest = 0;
-            for (int i = 0; i < increment.length; i++) {
-                double change = Math.abs(increment[i]);
-                if (change > maxIncrement) {
-                    largest = i;
-                }
-                // Math.max returns NaN when the change is NaN, and the test below relies on it
-                maxIncrement = Math.max(maxIncrement, change);
-            }
+            int largest = indexOfLargestChange(increment);
+            double maxIncrement = Math.abs(increment[largest]);
             if (!Double.isFinite(maxIncrement)) {
                 return failed("The state update is not a finite number, so the iteration cannot continue", iteration);
             }
-            double stepSize = 1;
-            if (maxIncrement > parameters.maxStep()) {
-                // every component is scaled by the same factor, so the direction of the step is kept
-                stepSize = parameters.maxStep() / maxIncrement;
-                for (int i = 0; i < increment.length; i++) {
-                    increment[i] *= stepSize;
-                }
-            }
+            double stepSize = limitStep(increment, maxIncrement);
             reportAndLogIteration(reportNode, iteration + 1, objective, maxIncrement, problem.getUnknown(largest), stepSize);
             problem.addToState(increment);
             iteration++;
@@ -135,6 +113,48 @@ public class GaussNewton implements WlsSolver {
             }
         }
         return new WlsSolverResult(WlsSolverStatus.MAX_ITERATION_REACHED, "", iteration);
+    }
+
+    private static String describeNotFinite(WlsProblem.ScaledJacobian scaledJacobian) {
+        return scaledJacobian.finite() ? "The weighted sum of squared residuals" : "A derivative of the measurement model";
+    }
+
+    /** False on the first iteration, where the previous objective is {@code NaN}. */
+    private static boolean hasGrown(double objective, double previousObjective) {
+        return objective - previousObjective > OBJECTIVE_GROWTH_THRESHOLD * Math.max(previousObjective, 1);
+    }
+
+    /** The index of the component with the largest absolute value, or of the first one that is {@code NaN}. */
+    private static int indexOfLargestChange(double[] increment) {
+        int largest = 0;
+        for (int i = 0; i < increment.length; i++) {
+            if (Double.isNaN(increment[i])) {
+                return i;
+            }
+            if (Math.abs(increment[i]) > Math.abs(increment[largest])) {
+                largest = i;
+            }
+        }
+        return largest;
+    }
+
+    /**
+     * Scales the increment in place when its largest component exceeds the maximum step. Every
+     * component is scaled by the same factor, so the direction of the step is kept.
+     *
+     * @param increment the state update, modified by this method
+     * @param maxIncrement the largest absolute value in the increment
+     * @return the factor, 1 when the increment is not scaled
+     */
+    private double limitStep(double[] increment, double maxIncrement) {
+        if (maxIncrement <= parameters.maxStep()) {
+            return 1;
+        }
+        double stepSize = parameters.maxStep() / maxIncrement;
+        for (int i = 0; i < increment.length; i++) {
+            increment[i] *= stepSize;
+        }
+        return stepSize;
     }
 
     /**

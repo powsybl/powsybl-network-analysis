@@ -93,19 +93,19 @@ final class StateEstimationResultBuilder {
      */
     ComponentResult add(LfNetwork lfNetwork, List<LfMeasurement> measurements, WlsResult result) {
         int busCount = 0;
-        int undetermined = 0;
+        int undeterminedCount = 0;
         for (WlsResult.BusResult bus : result.getBusResults()) {
             if (!lfNetwork.getBusById(bus.busId()).isFictitious()) {
                 busCount++;
                 if (Double.isNaN(bus.v()) || Double.isNaN(bus.angle())) {
-                    undetermined++;
+                    undeterminedCount++;
                 }
             }
         }
-        boolean partial = result.isConverged() && undetermined > 0;
+        boolean partial = result.isConverged() && undeterminedCount > 0;
         Status status = partial ? Status.UNOBSERVABLE : result.getStatus();
         String statusText = partial
-                ? "The measurements leave " + undetermined + " of " + busCount + " buses undetermined"
+                ? "The measurements leave " + undeterminedCount + " of " + busCount + " buses undetermined"
                 : result.getStatusText();
 
         int first = componentResults.size();
@@ -160,18 +160,18 @@ final class StateEstimationResultBuilder {
      * compensators, and IIDM counts them in the reactive power of the bus.</p>
      */
     private void addBusResults(LfNetwork lfNetwork, WlsResult result) {
-        for (WlsResult.BusResult estimated : result.getBusResults()) {
-            if (lfNetwork.getBusById(estimated.busId()).isFictitious()) {
+        for (WlsResult.BusResult busResult : result.getBusResults()) {
+            if (lfNetwork.getBusById(busResult.busId()).isFictitious()) {
                 continue;
             }
-            Bus bus = network.getVoltageLevel(estimated.voltageLevelId()).getBusView().getBus(estimated.busId());
-            busResults.add(new BusResultImpl(estimated.busId(), estimated.voltageLevelId(), estimated.v(), estimated.angle(),
-                    -estimated.p(), -estimated.q() + shuntReactivePower(bus, estimated.v())));
-            if (!Double.isNaN(estimated.vStandardDeviation())) {
-                quantityAccuracies.add(new QuantityAccuracyImpl(estimated.busId(), Quantity.VOLTAGE, null,
-                        estimated.vStandardDeviation()));
+            Bus bus = network.getVoltageLevel(busResult.voltageLevelId()).getBusView().getBus(busResult.busId());
+            busResults.add(new BusResultImpl(busResult.busId(), busResult.voltageLevelId(), busResult.v(), busResult.angle(),
+                    -busResult.p(), -busResult.q() + shuntReactivePower(bus, busResult.v())));
+            if (!Double.isNaN(busResult.vStandardDeviation())) {
+                quantityAccuracies.add(new QuantityAccuracyImpl(busResult.busId(), Quantity.VOLTAGE, null,
+                        busResult.vStandardDeviation()));
             }
-            addInjectionResults(bus, estimated);
+            addInjectionResults(bus, busResult);
         }
     }
 
@@ -191,8 +191,8 @@ final class StateEstimationResultBuilder {
      * other devices the estimate gives only their sum per bus, so a device is reported only when it
      * is the only one at its bus.
      */
-    private void addInjectionResults(Bus bus, WlsResult.BusResult estimated) {
-        double v = estimated.v();
+    private void addInjectionResults(Bus bus, WlsResult.BusResult busResult) {
+        double v = busResult.v();
         List<Connectable<?>> devices = new ArrayList<>();
         for (Terminal terminal : bus.getConnectedTerminals()) {
             Connectable<?> connectable = terminal.getConnectable();
@@ -202,9 +202,9 @@ final class StateEstimationResultBuilder {
                 devices.add(connectable);
             }
         }
-        if (devices.size() == 1 && devices.get(0) instanceof Injection<?> device && !Double.isNaN(estimated.p())) {
+        if (devices.size() == 1 && devices.get(0) instanceof Injection<?> device && !Double.isNaN(busResult.p())) {
             // a terminal value is positive into the device, a bus injection is positive out of its devices
-            addInjectionResult(device.getId(), -estimated.p(), -estimated.q(), v);
+            addInjectionResult(device.getId(), -busResult.p(), -busResult.q(), v);
         }
     }
 
@@ -221,17 +221,17 @@ final class StateEstimationResultBuilder {
     /** A three-winding transformer is three branches in an {@code LfNetwork}, one per leg, each with the star bus at side 2. */
     private void addBranchResults(LfNetwork lfNetwork, WlsResult result) {
         Map<String, double[]> legValues = new LinkedHashMap<>();
-        for (WlsResult.BranchResult estimated : result.getBranchResults()) {
-            if (Double.isNaN(estimated.p1())) {
+        for (WlsResult.BranchResult branchResult : result.getBranchResults()) {
+            if (Double.isNaN(branchResult.p1())) {
                 continue; // the measurements do not determine the state at one end
             }
-            LfBranch branch = lfNetwork.getBranchById(estimated.branchId());
+            LfBranch branch = lfNetwork.getBranchById(branchResult.branchId());
             switch (branch.getBranchType()) {
-                case LINE, TRANSFO_2, TIE_LINE, BOUNDARY_LINE -> branchResults.add(new BranchResultImpl(estimated.branchId(),
-                        estimated.p1(), estimated.q1(), estimated.i1(), estimated.p2(), estimated.q2(), estimated.i2()));
-                case TRANSFO_3_LEG_1 -> setLeg(legValues, branch, 0, estimated);
-                case TRANSFO_3_LEG_2 -> setLeg(legValues, branch, 1, estimated);
-                case TRANSFO_3_LEG_3 -> setLeg(legValues, branch, 2, estimated);
+                case LINE, TRANSFO_2, TIE_LINE, BOUNDARY_LINE -> branchResults.add(new BranchResultImpl(branchResult.branchId(),
+                        branchResult.p1(), branchResult.q1(), branchResult.i1(), branchResult.p2(), branchResult.q2(), branchResult.i2()));
+                case TRANSFO_3_LEG_1 -> setLeg(legValues, branch, 0, branchResult);
+                case TRANSFO_3_LEG_2 -> setLeg(legValues, branch, 1, branchResult);
+                case TRANSFO_3_LEG_3 -> setLeg(legValues, branch, 2, branchResult);
                 case SWITCH -> {
                     // no result is reported for a switch
                 }
@@ -243,15 +243,15 @@ final class StateEstimationResultBuilder {
     }
 
     /** A leg with no estimate stays {@code NaN}. */
-    private static void setLeg(Map<String, double[]> legValues, LfBranch leg, int legIndex, WlsResult.BranchResult estimated) {
+    private static void setLeg(Map<String, double[]> legValues, LfBranch leg, int legIndex, WlsResult.BranchResult branchResult) {
         double[] values = legValues.computeIfAbsent(((LfLegBranch) leg).getTwt().getId(), id -> {
             double[] unknown = new double[3 * VALUES_PER_LEG];
             Arrays.fill(unknown, Double.NaN);
             return unknown;
         });
-        values[legIndex * VALUES_PER_LEG] = estimated.p1();
-        values[legIndex * VALUES_PER_LEG + 1] = estimated.q1();
-        values[legIndex * VALUES_PER_LEG + 2] = estimated.i1();
+        values[legIndex * VALUES_PER_LEG] = branchResult.p1();
+        values[legIndex * VALUES_PER_LEG + 1] = branchResult.q1();
+        values[legIndex * VALUES_PER_LEG + 2] = branchResult.i1();
     }
 
     /**

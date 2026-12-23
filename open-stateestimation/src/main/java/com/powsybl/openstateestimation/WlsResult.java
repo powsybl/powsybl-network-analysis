@@ -230,8 +230,8 @@ public final class WlsResult {
 
         /** What this measurement contributes to the objective function. */
         public double weightedSquaredResidual() {
-            double normalized = residual / standardDeviation;
-            return normalized * normalized;
+            double weightedResidual = residual / standardDeviation;
+            return weightedResidual * weightedResidual;
         }
     }
 }

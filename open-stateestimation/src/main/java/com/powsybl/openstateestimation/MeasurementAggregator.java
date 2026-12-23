@@ -79,11 +79,11 @@ public class MeasurementAggregator {
 
     private final LfNetwork lfNetwork;
 
-    private final Map<Skipped, Integer> skipped = new EnumMap<>(Skipped.class);
+    private final Map<Skipped, Integer> skippedCounts = new EnumMap<>(Skipped.class);
 
-    private int summedIntoInjections;
+    private int summedMeasurementCount;
 
-    private int zeroInjectionsAdded;
+    private int zeroInjectionCount;
 
     private final MeasurementAggregationParameters parameters;
 
@@ -102,12 +102,12 @@ public class MeasurementAggregator {
     public List<LfMeasurement> aggregate(Network network) {
         Objects.requireNonNull(network);
 
-        List<LfMeasurement> aggregated = new ArrayList<>();
+        List<LfMeasurement> lfMeasurements = new ArrayList<>();
         Map<InjectionKey, InjectionBucket> injections = new LinkedHashMap<>();
 
-        skipped.clear();
-        summedIntoInjections = 0;
-        zeroInjectionsAdded = 0;
+        skippedCounts.clear();
+        summedMeasurementCount = 0;
+        zeroInjectionCount = 0;
         int iidmMeasurementCount = 0;
         for (Connectable<?> connectable : network.getConnectables()) {
             for (Measurement measurement : measurementsOf(connectable)) {
@@ -118,16 +118,16 @@ public class MeasurementAggregator {
                 if (isInjectionPower(connectable, measurement)) {
                     addToBusInjection(connectable, measurement, injections);
                 } else {
-                    toLfMeasurement(connectable, measurement).ifPresent(aggregated::add);
+                    toLfMeasurement(connectable, measurement).ifPresent(lfMeasurements::add);
                 }
             }
         }
 
-        injections.forEach((key, bucket) -> toBusInjectionLfMeasurement(key, bucket).ifPresent(aggregated::add));
-        aggregated.addAll(zeroInjectionLfMeasurements(network));
-        List<LfMeasurement> resolved = resolveDuplicates(aggregated);
-        reportAndLogSummary(iidmMeasurementCount, resolved.size(), aggregated.size() - resolved.size());
-        return resolved;
+        injections.forEach((key, bucket) -> toBusInjectionLfMeasurement(key, bucket).ifPresent(lfMeasurements::add));
+        lfMeasurements.addAll(zeroInjectionLfMeasurements(network));
+        List<LfMeasurement> resolvedLfMeasurements = resolveDuplicates(lfMeasurements);
+        reportAndLogSummary(iidmMeasurementCount, resolvedLfMeasurements.size(), lfMeasurements.size() - resolvedLfMeasurements.size());
+        return resolvedLfMeasurements;
     }
 
     /**
@@ -232,13 +232,13 @@ public class MeasurementAggregator {
             skip(Skipped.NO_SIDE);
             return Optional.empty();
         }
-        return branchOf(connectable, terminal).map(resolved -> {
-            AcEquationType type = typeAtSide.apply(resolved.side());
+        return branchOf(connectable, terminal).map(branchSide -> {
+            AcEquationType type = typeAtSide.apply(branchSide.side());
             double base = measurement.getType() == Measurement.Type.CURRENT
                     ? PerUnit.ib(terminal.getVoltageLevel().getNominalV())
                     : PerUnit.SB;
             double valuePu = measurement.getValue() / base;
-            return new LfMeasurement(type, resolved.branch(),
+            return new LfMeasurement(type, branchSide.branch(),
                     valuePu, floored(measurement.getStandardDeviation() / base, valuePu), idsOf(measurement));
         });
     }
@@ -287,7 +287,7 @@ public class MeasurementAggregator {
         }
         bucket.measurementsByDevice().forEach((deviceId, measurement) ->
                 warnIfInconsistent(measurement, key.active() ? "active power" : "reactive power", deviceId));
-        summedIntoInjections += bucket.measurementCount() - 1;
+        summedMeasurementCount += bucket.measurementCount() - 1;
         // the terminal convention points into the equipment, a bus injection points out of it
         double valuePu = -bucket.sum() / PerUnit.SB;
         double sigmaPu = bucket.standardDeviation() / PerUnit.SB;
@@ -310,7 +310,7 @@ public class MeasurementAggregator {
                 zeroInjections.add(zeroInjection(lfBus, false));
             }
         }
-        zeroInjectionsAdded = zeroInjections.size();
+        zeroInjectionCount = zeroInjections.size();
         return zeroInjections;
     }
 
@@ -351,22 +351,22 @@ public class MeasurementAggregator {
         if (group.size() == 1) {
             return first;
         }
-        DeviceMeasurement combined = group.stream()
+        DeviceMeasurement mergedMeasurement = group.stream()
                 .map(m -> DeviceMeasurement.of(m.valuePu(), m.sigmaPu()))
                 .reduce(DeviceMeasurement::plus)
                 .orElseThrow();
-        warnIfInconsistent(combined, first.type().toString(), first.element().getId());
+        warnIfInconsistent(mergedMeasurement, first.type().toString(), first.element().getId());
         List<String> sourceMeasurementIds = group.stream()
                 .flatMap(m -> m.sourceMeasurementIds().stream())
                 .toList();
-        return new LfMeasurement(first.type(), first.element(), combined.value(), Math.sqrt(combined.variance()), sourceMeasurementIds);
+        return new LfMeasurement(first.type(), first.element(), mergedMeasurement.value(), Math.sqrt(mergedMeasurement.variance()), sourceMeasurementIds);
     }
 
     /** Merging by inverse variance assumes the measurements agree, and nothing else checks that. */
-    private static void warnIfInconsistent(DeviceMeasurement merged, String quantity, String elementId) {
-        if (merged.spread() > INCONSISTENT_MERGE_THRESHOLD) {
+    private static void warnIfInconsistent(DeviceMeasurement measurement, String quantity, String elementId) {
+        if (measurement.spread() > INCONSISTENT_MERGE_THRESHOLD) {
             LOGGER.warn("Merged {} measurements of {} on {} although they lie {} standard deviations apart",
-                    merged.count(), quantity, elementId, Math.round(merged.spread() * 10) / 10.0);
+                    measurement.count(), quantity, elementId, Math.round(measurement.spread() * 10) / 10.0);
         }
     }
 
@@ -428,7 +428,7 @@ public class MeasurementAggregator {
         return Networks.getBus(terminal, false);
     }
 
-    private Optional<ResolvedSide> branchOf(Connectable<?> connectable, Terminal terminal) {
+    private Optional<BranchSide> branchOf(Connectable<?> connectable, Terminal terminal) {
         Optional<LfBus> lfBus = findBus(terminal);
         if (lfBus.isEmpty()) {
             skip(Skipped.OUTSIDE_NETWORK);
@@ -442,7 +442,7 @@ public class MeasurementAggregator {
             skip(Skipped.UNMODELLED_ELEMENT);
             return Optional.empty();
         }
-        return Optional.of(new ResolvedSide(branch, sideOf(branch, lfBus.get())));
+        return Optional.of(new BranchSide(branch, sideOf(branch, lfBus.get())));
     }
 
     /** The branch orientation in {@code LfNetwork} need not match IIDM's, so the side is resolved by bus. */
@@ -516,35 +516,35 @@ public class MeasurementAggregator {
     }
 
     private void skip(Skipped reason, int count) {
-        skipped.merge(reason, count, Integer::sum);
+        skippedCounts.merge(reason, count, Integer::sum);
     }
 
     /**
      * Reports and logs the number of measurements that were built, ignored for each reason, merged as
      * duplicates and summed into bus injections. The measurements on equipment outside this network
-     * are logged but not reported: when several networks are estimated, each network would report
+     * are neither reported nor logged: when several networks are estimated, each network would list
      * the measurements of the others.
      */
-    private void reportAndLogSummary(int iidmMeasurementCount, int produced, int merged) {
-        ReportNode reportNode = StateEstimationReports.reportMeasurementAggregation(lfNetwork.getReportNode(), produced, iidmMeasurementCount);
-        LOGGER.info("Network {}: {} measurements built from {} IIDM measurements", lfNetwork, produced, iidmMeasurementCount);
-        skipped.forEach((reason, count) -> {
+    private void reportAndLogSummary(int iidmMeasurementCount, int lfMeasurementCount, int mergedCount) {
+        ReportNode reportNode = StateEstimationReports.reportMeasurementAggregation(lfNetwork.getReportNode(), lfMeasurementCount, iidmMeasurementCount);
+        LOGGER.info("Network {}: {} measurements built from {} IIDM measurements", lfNetwork, lfMeasurementCount, iidmMeasurementCount);
+        skippedCounts.forEach((reason, count) -> {
             if (reason != Skipped.OUTSIDE_NETWORK) {
                 StateEstimationReports.reportIgnoredMeasurements(reportNode, count, reason.toString());
+                LOGGER.info("Network {}: {} IIDM measurements ignored: {}", lfNetwork, count, reason);
             }
-            LOGGER.info("Network {}: {} IIDM measurements ignored: {}", lfNetwork, count, reason);
         });
-        if (merged > 0) {
-            StateEstimationReports.reportMergedMeasurements(reportNode, merged);
-            LOGGER.info("Network {}: {} measurements merged as duplicates", lfNetwork, merged);
+        if (mergedCount > 0) {
+            StateEstimationReports.reportMeasurementCountInfo(reportNode, StateEstimationReports.MERGED_MEASUREMENTS, mergedCount);
+            LOGGER.info("Network {}: {} measurements merged as duplicates", lfNetwork, mergedCount);
         }
-        if (summedIntoInjections > 0) {
-            StateEstimationReports.reportMeasurementsSummedIntoBusInjections(reportNode, summedIntoInjections);
-            LOGGER.info("Network {}: {} IIDM measurements summed with another one into a bus injection", lfNetwork, summedIntoInjections);
+        if (summedMeasurementCount > 0) {
+            StateEstimationReports.reportMeasurementCountInfo(reportNode, StateEstimationReports.MEASUREMENTS_SUMMED_INTO_BUS_INJECTIONS, summedMeasurementCount);
+            LOGGER.info("Network {}: {} IIDM measurements summed with another one into a bus injection", lfNetwork, summedMeasurementCount);
         }
-        if (zeroInjectionsAdded > 0) {
-            StateEstimationReports.reportZeroInjections(reportNode, zeroInjectionsAdded);
-            LOGGER.info("Network {}: {} zero injection pseudo-measurements added", lfNetwork, zeroInjectionsAdded);
+        if (zeroInjectionCount > 0) {
+            StateEstimationReports.reportMeasurementCountInfo(reportNode, StateEstimationReports.ZERO_INJECTIONS, zeroInjectionCount);
+            LOGGER.info("Network {}: {} zero injection pseudo-measurements added", lfNetwork, zeroInjectionCount);
         }
     }
 
@@ -601,7 +601,7 @@ public class MeasurementAggregator {
     private record InjectionKey(String busId, boolean active) {
     }
 
-    private record ResolvedSide(LfBranch branch, TwoSides side) {
+    private record BranchSide(LfBranch branch, TwoSides side) {
     }
 
     /**

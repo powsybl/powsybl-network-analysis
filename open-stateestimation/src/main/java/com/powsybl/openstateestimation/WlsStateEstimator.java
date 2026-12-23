@@ -186,20 +186,20 @@ public class WlsStateEstimator {
             return buildResult(Status.UNOBSERVABLE,
                     "No measurement depends on the state of the network, so there is nothing to estimate", 0, null, null);
         }
-        Optional<LfBus> unpinned = problem.findBusWithUnpinnedAngle();
-        if (unpinned.isPresent()) {
+        Optional<LfBus> unpinnedBus = problem.findBusWithUnpinnedAngle();
+        if (unpinnedBus.isPresent()) {
             return buildResult(Status.UNOBSERVABLE, "No measurement ties the voltage angle at bus "
-                    + unpinned.get().getId() + " to an angle reference bus, so it is determined only up to an"
+                    + unpinnedBus.get().getId() + " to an angle reference bus, so it is determined only up to an"
                     + " arbitrary shift", 0, null, null);
         }
 
         try (JacobianMatrix<AcVariableType, AcEquationType> jacobian =
                      new JacobianMatrix<>(equationSystem, matrixFactory)) {
             WlsSolver solver = solverFactory.create(problem, jacobian, parameters);
-            WlsSolverResult solved = solver.run(network.getReportNode());
+            WlsSolverResult solverResult = solver.run(network.getReportNode());
             // the solver's last linearization is one step behind the final state and may have left measurements out
             WlsProblem.ScaledJacobian linearization = problem.scaleJacobian(jacobian.getMatrix(), true);
-            return buildResultWithAccuracy(solver, solved, linearization);
+            return buildResultWithAccuracy(solver, solverResult, linearization);
         }
     }
 
@@ -213,20 +213,20 @@ public class WlsStateEstimator {
     }
 
     /** Accuracies are {@code NaN} and residuals untestable when the gain matrix cannot be factorized. */
-    private WlsResult buildResultWithAccuracy(WlsSolver solver, WlsSolverResult solved,
+    private WlsResult buildResultWithAccuracy(WlsSolver solver, WlsSolverResult solverResult,
                                               WlsProblem.ScaledJacobian linearization) {
-        Status status = statusOf(solved.status());
+        Status status = statusOf(solverResult.status());
         if (!linearization.finite()) {
-            return buildResult(status, solved.statusText(), solved.iterations(), null, null);
+            return buildResult(status, solverResult.statusText(), solverResult.iterations(), null, null);
         }
         // a dense LU decomposes lazily, so a singular gain can also throw from the solves inside
         try (GainFactorization factorization = solver.factorizeGain(linearization.matrix())) {
             gain = factorization.getGainMatrix();
-            return buildResult(status, solved.statusText(), solved.iterations(), factorization, linearization.matrix());
+            return buildResult(status, solverResult.statusText(), solverResult.iterations(), factorization, linearization.matrix());
         } catch (MatrixException e) {
             LOGGER.debug("Gain matrix of network {} could not be factorized, so the estimate carries"
                     + " no accuracy: {}", network, e.getMessage());
-            return buildResult(status, solved.statusText(), solved.iterations(), null, null);
+            return buildResult(status, solverResult.statusText(), solverResult.iterations(), null, null);
         }
     }
 
@@ -269,25 +269,25 @@ public class WlsStateEstimator {
      * The cost is described in {@link #estimateVariances}.
      */
     private double[] propagatedVariances(GainFactorization factorization, Matrix scaledJacobian) {
-        double[] propagated = new double[problem.getEquationCount()];
+        double[] variances = new double[problem.getEquationCount()];
         if (factorization == null) {
-            Arrays.fill(propagated, Double.NaN);
-            return propagated;
+            Arrays.fill(variances, Double.NaN);
+            return variances;
         }
         int unknownCount = problem.getUnknownCount();
-        for (int column = 0; column < propagated.length; column++) {
+        for (int column = 0; column < variances.length; column++) {
             double[] row = new double[unknownCount];
             scaledJacobian.iterateNonZeroValueOfColumn(column, (r, ignored, value) -> row[r] = value);
-            double[] solved = row.clone();
-            factorization.solve(solved);
+            double[] solution = row.clone();
+            factorization.solve(solution);
             double quadraticForm = 0;
             for (int i = 0; i < unknownCount; i++) {
-                quadraticForm += row[i] * solved[i];
+                quadraticForm += row[i] * solution[i];
             }
             // the column carries the scaling of its own weight, which this takes back out
-            propagated[column] = quadraticForm / problem.getEquationWeight(column);
+            variances[column] = quadraticForm / problem.getEquationWeight(column);
         }
-        return propagated;
+        return variances;
     }
 
     /**
@@ -386,23 +386,23 @@ public class WlsStateEstimator {
      */
     private List<WlsResult.MeasurementResult> buildMeasurementResults(GainFactorization factorization,
                                                                       Matrix scaledJacobian) {
-        double[] propagated = propagatedVariances(factorization, scaledJacobian);
-        double[] estimated = problem.evaluate();
+        double[] propagatedVariances = propagatedVariances(factorization, scaledJacobian);
+        double[] estimatedValues = problem.evaluate();
         List<WlsResult.MeasurementResult> results = new ArrayList<>(measurements.size());
         for (int i = 0; i < measurements.size(); i++) {
             LfMeasurement measurement = measurements.get(i);
             double variance = measurement.sigmaPu() * measurement.sigmaPu();
-            double residualVariance = variance - propagated[problem.getEquationColumn(i)];
+            double residualVariance = variance - propagatedVariances[problem.getEquationColumn(i)];
             double redundancy = residualVariance / variance;
             boolean testable = redundancy >= MINIMUM_TESTABLE_REDUNDANCY;
             // without a factorized gain matrix the redundancy is unknown, which is not critical
             boolean unknown = Double.isNaN(redundancy);
             double unit = unitFactor(measurement.type(), measurement.element());
-            double residualPu = measurement.valuePu() - estimated[i];
+            double residualPu = measurement.valuePu() - estimatedValues[i];
             results.add(new WlsResult.MeasurementResult(
                     measurement.element().getId(), measurement.type(), measurement.sourceMeasurementIds(),
                     measurement.valuePu() * unit,
-                    estimated[i] * unit,
+                    estimatedValues[i] * unit,
                     residualPu * unit,
                     measurement.sigmaPu() * unit,
                     testable ? residualPu / Math.sqrt(residualVariance) : Double.NaN,

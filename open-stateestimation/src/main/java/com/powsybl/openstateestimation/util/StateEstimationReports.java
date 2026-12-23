@@ -17,6 +17,12 @@ import com.powsybl.stateestimation.StateEstimationResult.ComponentResult.Status;
  */
 public final class StateEstimationReports {
 
+    public static final String MERGED_MEASUREMENTS = "olf.stateEstimationMergedMeasurements";
+
+    public static final String MEASUREMENTS_SUMMED_INTO_BUS_INJECTIONS = "olf.stateEstimationMeasurementsSummedIntoBusInjections";
+
+    public static final String ZERO_INJECTIONS = "olf.stateEstimationZeroInjections";
+
     private static final String COUNT = "count";
 
     private static final String STATUS = "status";
@@ -50,16 +56,13 @@ public final class StateEstimationReports {
                 .add();
     }
 
-    public static void reportMergedMeasurements(ReportNode reportNode, int count) {
-        newCountReportNode(reportNode, "olf.stateEstimationMergedMeasurements", count, TypedValue.INFO_SEVERITY).add();
-    }
-
-    public static void reportMeasurementsSummedIntoBusInjections(ReportNode reportNode, int count) {
-        newCountReportNode(reportNode, "olf.stateEstimationMeasurementsSummedIntoBusInjections", count, TypedValue.INFO_SEVERITY).add();
-    }
-
-    public static void reportZeroInjections(ReportNode reportNode, int count) {
-        newCountReportNode(reportNode, "olf.stateEstimationZeroInjections", count, TypedValue.INFO_SEVERITY).add();
+    /**
+     * @param reportNode the parent of the new report node
+     * @param messageTemplate the key of a message with a count, one of the constants of this class
+     * @param count the number of measurements
+     */
+    public static void reportMeasurementCountInfo(ReportNode reportNode, String messageTemplate, int count) {
+        newCountReportNode(reportNode, messageTemplate, count, TypedValue.INFO_SEVERITY).add();
     }
 
     private static ReportNodeAdder newCountReportNode(ReportNode reportNode, String messageTemplate, int count, TypedValue severity) {
@@ -93,14 +96,14 @@ public final class StateEstimationReports {
 
     public static void reportStateEstimationCompletion(ReportNode reportNode, Status status, int iterationCount,
                                                        double objectiveFunctionValue, String statusText) {
-        boolean estimated = status == Status.ESTIMATED;
-        TypedValue severity = estimated ? TypedValue.INFO_SEVERITY : TypedValue.ERROR_SEVERITY;
+        boolean isEstimated = status == Status.ESTIMATED;
+        TypedValue severity = isEstimated ? TypedValue.INFO_SEVERITY : TypedValue.ERROR_SEVERITY;
         ReportNodeAdder adder = reportNode.newReportNode()
-                .withMessageTemplate(estimated ? "olf.stateEstimationCompleteWithSuccess" : "olf.stateEstimationCompleteWithError")
+                .withMessageTemplate(isEstimated ? "olf.stateEstimationCompleteWithSuccess" : "olf.stateEstimationCompleteWithError")
                 .withUntypedValue(STATUS, status.name())
                 .withUntypedValue(ITERATION_COUNT, iterationCount)
                 .withSeverity(severity);
-        if (estimated) {
+        if (isEstimated) {
             // the state of a run with another status is not an estimate, so its objective function value is not reported
             adder.withUntypedValue(OBJECTIVE_FUNCTION_VALUE, objectiveFunctionValue);
         }
