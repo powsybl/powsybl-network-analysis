@@ -1,0 +1,83 @@
+/**
+ * Copyright (c) 2022, Jean-Baptiste Heyberger & Geoffroy Jamgotchian
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ * SPDX-License-Identifier: MPL-2.0
+ */
+package com.powsybl.openshortcircuit.util;
+
+import com.powsybl.na.equations.AbstractElementEquationTerm;
+import com.powsybl.na.equations.Variable;
+import com.powsybl.na.equations.VariableSet;
+import com.powsybl.na.network.*;
+import com.powsybl.openshortcircuit.FrequencyType;
+import com.powsybl.openshortcircuit.OpenShortCircuitParameters;
+import com.powsybl.shortcircuit.ShortCircuitParameters;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * @author Jean-Baptiste Heyberger <jbheyberger at gmail.com>
+ */
+public abstract class AbstractAdmittanceEquationTerm extends AbstractElementEquationTerm<LfBranch, VariableType, EquationType> implements LinearEquationTerm {
+
+    protected final Variable<VariableType> v1rVar;
+
+    protected final Variable<VariableType> v1iVar;
+
+    protected final Variable<VariableType> v2rVar;
+
+    protected final Variable<VariableType> v2iVar;
+
+    protected final List<Variable<VariableType>> variables;
+
+    protected final BranchAdmittance branchAdmittance;
+
+    protected AbstractAdmittanceEquationTerm(LfBranch branch, VariableSet<VariableType> variableSet, ShortCircuitParameters parameters,
+                                             OpenShortCircuitParameters openScParameters, AdmittanceType admittanceType,
+                                             FrequencyType frequencyType) {
+        super(branch);
+        LfBus bus1 = branch.getBus1();
+        LfBus bus2 = branch.getBus2();
+        Objects.requireNonNull(bus1);
+        Objects.requireNonNull(bus2);
+        Objects.requireNonNull(variableSet);
+
+        v1rVar = variableSet.getVariable(bus1.getNum(), VariableType.BUS_VR);
+        v2rVar = variableSet.getVariable(bus2.getNum(), VariableType.BUS_VR);
+        v1iVar = variableSet.getVariable(bus1.getNum(), VariableType.BUS_VI);
+        v2iVar = variableSet.getVariable(bus2.getNum(), VariableType.BUS_VI);
+
+        variables = List.of(v1rVar, v2rVar, v1iVar, v2iVar);
+
+        branchAdmittance = BranchAdmittance.create(branch, parameters, openScParameters, admittanceType, frequencyType);
+    }
+
+    @Override
+    public List<Variable<VariableType>> getVariables() {
+        return variables;
+    }
+
+    @Override
+    public ElementType getElementType() {
+        return ElementType.BRANCH;
+    }
+
+    @Override
+    public int getElementNum() {
+        return element.getNum();
+    }
+
+    @Override
+    public double eval() {
+        throw new UnsupportedOperationException("Not needed");
+    }
+
+    @Override
+    public double der(Variable<VariableType> variable) {
+        throw new UnsupportedOperationException("Not needed");
+    }
+
+}

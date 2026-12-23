@@ -1,0 +1,231 @@
+/**
+ * Copyright (c) 2026, Jean-Baptiste Heyberger
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ * SPDX-License-Identifier: MPL-2.0
+ */
+package com.powsybl.openshortcircuit;
+
+import com.powsybl.cgmes.conformity.CgmesConformity1Catalog;
+import com.powsybl.iidm.network.Network;
+import com.powsybl.loadflow.LoadFlow;
+import com.powsybl.loadflow.LoadFlowParameters;
+import com.powsybl.na.shortcircuitcgmes.CgmesShortCircuitImportPostProcessor;
+import com.powsybl.shortcircuit.InitialVoltageProfileMode;
+import com.powsybl.shortcircuit.ShortCircuitParameters;
+import com.powsybl.shortcircuit.StudyType;
+import org.apache.commons.math3.complex.Complex;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * @author Jean-Baptiste Heyberger <jbheyberger at gmail.com>
+ */
+class ShortCircuitFromCgmesTest {
+
+    private static final Complex FAULT_IMPEDANCE_TRIPHASED = new Complex(0.0002, 0.0005);
+    private static final Complex FAULT_IMPEDANCE_MONOPHASED = new Complex(0.0001, 0.0003);
+
+    private Map<String, String> busNameToId;
+
+    private LoadFlowParameters parametersLf;
+
+    private ShortCircuitParameters scp;
+
+    @BeforeEach
+    void setUp() {
+        parametersLf = new LoadFlowParameters().setTwtSplitShuntAdmittance(true);
+        scp = new ShortCircuitParameters().setStudyType(StudyType.SUB_TRANSIENT);
+        OpenShortCircuitParameters openScParameters = new OpenShortCircuitParameters().setLoadFlowParameters(parametersLf);
+        scp.addExtension(OpenShortCircuitParameters.class, openScParameters);
+        busNameToId = new HashMap<>();
+        busNameToId.put("Bus1", "adee76cd-b2b9-48ac-8fd4-0d205a435f59");
+        busNameToId.put("Bus9", "87c0d153-e308-4b2b-92a4-4fad53ab1ff9");
+        busNameToId.put("Bus2", "b3d3b4ad-02af-4490-8748-70f6c9a23734");
+        busNameToId.put("Bus8", "03163ede-7eec-457f-8641-365982227d7c");
+        busNameToId.put("Bus3", "c8726716-e182-4373-b83e-8f60070078cb");
+        busNameToId.put("Bus5", "37edd845-456f-4c3e-98d5-19af0c1cef1e");
+        busNameToId.put("Bus6", "764e0b8a-f2af-4092-b6aa-b4a19e55db98");
+        busNameToId.put("Bus7", "cd84fa40-ef63-422d-8ee0-d0a0f806719e");
+        busNameToId.put("Bus10", "c7eda3d2-e92d-4935-8166-5e045d3de045");
+        busNameToId.put("Bus11", "7f5515b2-ca6b-45af-93ee-f196686f0c66");
+        busNameToId.put("Bus4", "c0adab49-d445-4609-a1a3-ebe4ef297cc8");
+    }
+
+    @Test
+    void triphasedTest() {
+
+        Network network = getCgmesNetwork();
+
+        ShortCircuitNormIec shortCircuitNormIec = new ShortCircuitNormIec();
+        shortCircuitNormIec.applyNormToNetwork(network); // this modifies the characteristics of some iidm equipments
+
+        // TODO : use it for unit tests
+        //double xG1 = 0.4116;
+        //double rG1 = 0.002;
+        //double xG2 = 0.1764;
+        //double rG2 = 0.005;
+        //double rG3 = 0.01779;
+        //double xG3 = 1.089623;
+        //double kG3 = 0.988320;
+        //double kt56 = 0.974870;
+        //double ktab = 0.928072;
+        //double ktac = 0.985856;
+        //double ktbc = 1.002890;
+        //double xQ1 = 6.319335;
+        //double rQ1 = 0.631933;
+        //double xQ2 = 4.344543;
+        //double rQ2 = 0.434454;
+        //double pM1ScLoad = 2.89929;
+        //double qM1ScLoad = 28.9929;
+        //double pM2ScLoad = 2.40235;
+        //double qM2ScLoad = 24.0235;
+        //double kG1 = 0.99597;
+        //double kG2 = 0.876832;
+
+        ShortCircuitBalancedEngine scbEngine = new ShortCircuitBalancedEngine(network, scp, buildTriphasedFaultList(), shortCircuitNormIec);
+
+        Map<String, Double> values = getrunResultBalanced(scbEngine);
+
+        // I"k = 1/sqrt(3) * cmax * Un /(Zeq)
+        assertEquals(40.64478476116188, values.get("sc1"), 0.001); // bus 1 : expected in IEC doc = 40.6447 kA and in CGMES doc = 40.6375 kA
+        assertEquals(31.783052222534174, values.get("sc2"), 0.0001); // bus 2 : expected in doc =  31.7831 kA  and in CGMES doc = 31.6939 kA
+        assertEquals(19.672955775750143, values.get("sc3"), 0.00001); // bus 3 : expected in doc =  19.673 kA and in CGMES doc = 19.5243 kA
+        assertEquals(16.227655866910894, values.get("sc4"), 0.00001); // bus 4 : expected in doc =  16.2277 kA and in CGMES doc = 16.1686 kA
+        assertEquals(33.18941481677016, values.get("sc5"), 0.0001); // bus 5 : expected in doc =  33.1894 kA and in CGMES doc = 33.0764 kA
+        assertEquals(37.56287899040728, values.get("sc6"), 0.001); // bus 6 : expected in doc =  37.5629 kA and in CGMES doc = 37.5547 kA
+
+        assertEquals(25.589463480212533, values.get("sc7"), 0.0001); // bus 7 : expected in doc =  25.5895 kA and in CGMES doc = 25.5862 kA
+        assertEquals(25.534284158956773, values.get("sc7z"), 0.0001); // bus 7 : with z not zero
+
+        assertEquals(13.577771545200052, values.get("sc8"), 0.0001); // bus 8 : expected in doc =  13.5778 kA and in CGMES doc = 13.632 kA
+        assertEquals(13.53390016463997, values.get("sc8z"), 0.0001); // bus 8 : with z not zero
+    }
+
+    @Test
+    void monophasedTest() {
+        Network network = getCgmesNetwork();
+
+        ShortCircuitNormIec shortCircuitNormIec = new ShortCircuitNormIec();
+        shortCircuitNormIec.applyNormToNetwork(network); // this modifies the characteristics of some iidm equipments
+
+        // FIXME : check if there is a mistake in the CGMES input data example:
+        //  for T4, by definition :
+        //  ro_mvk = Kt_bc * (ro_b + ro_c)
+        //  Ro_T / R_T = (ro_b + ro_c) / r_ab = 1.0
+        //  then ro_mvk = Kt_bc * r_ab * Ro_T / R_T = 0.107281
+        //  the input values ro_b and ro_c does not give ro_mvk = 0.107281
+        //  for Ro_T / R_T = 1.0 , does it mean that r_b =? ro_b and r_c =? ro_c, maybe not...
+        //  keeping the values provided in input, short circuit at bus2 varies from 15.9722 kA ( = the reference) to 15.981 kA
+        //  if we want to keep the reference result, we need to modify the ratio of ro_b/r_b and ro_c/r_c equal to : double coeffRoT4 = 0.107281 / (rT4b + rT4c) 120. /120. ;
+
+        ShortCircuitUnbalancedEngine scbEngine = new ShortCircuitUnbalancedEngine(network, scp, buildMonophasedFaultList(), shortCircuitNormIec);
+
+        Map<String, Double> values = getRunResultUnbalanced(scbEngine);
+
+        //I"k = sqrt(3) * cmax * Un /(Zeq)
+        assertEquals(15.98099, values.get("sc1"), 0.001); // bus 2 : expected doc value : 15.9722 kA FIXME : corrected reference = 15.98099 kA
+        assertEquals(15.84557828853817, values.get("sc1z"), 0.001);
+
+        assertEquals(10.410558286260768, values.get("sc2"), 0.001); // bus 3 : expected doc value : 10.4106 kA
+        assertEquals(10.351980448941902, values.get("sc2z"), 0.001);
+
+        assertEquals(9.049787523396647, values.get("sc3"), 0.001); // bus 4 : expected doc value : 9.0498 kA
+        assertEquals(9.004908000730614, values.get("sc3z"), 0.001);
+
+        assertEquals(17.0467196, values.get("sc4"), 0.001); // bus 5 : expected doc value : 17.0452 kA FIXME : corrected reference = 17.0467196 kA
+        assertEquals(16.89219367449058, values.get("sc4z"), 0.001);
+    }
+
+    @Test
+    void triphasedTestLoadFlow() {
+        // This test shows the differences using voltage computed by load flow instead of uniform IEC norm
+        Network network = getCgmesNetwork();
+        LoadFlow.run(network, parametersLf);
+
+        ShortCircuitNormIec shortCircuitNormIec = new ShortCircuitNormIec();
+        shortCircuitNormIec.applyNormToNetwork(network); // this modifies the characteristics of some iidm equipments
+
+        scp.setInitialVoltageProfileMode(InitialVoltageProfileMode.PREVIOUS_VALUE);
+
+        ShortCircuitBalancedEngine scbEngine = new ShortCircuitBalancedEngine(network, scp, buildTriphasedFaultList(), shortCircuitNormIec);
+
+        Map<String, Double> values = getrunResultBalanced(scbEngine);
+
+        // I"k = 1/sqrt(3) * cmax * Un /(Zeq)
+        assertEquals(40.723429420095876, values.get("sc1"), 0.001); // bus 1 : expected in IEC doc = 40.6447 kA and in CGMES doc = 40.6375 kA
+        assertEquals(32.99735645040225, values.get("sc2"), 0.0001); // bus 2 : expected in doc =  31.7831 kA  and in CGMES doc = 31.6939 kA
+        assertEquals(20.432180704312042, values.get("sc3"), 0.00001); // bus 3 : expected in doc =  19.673 kA and in CGMES doc = 19.5243 kA
+        assertEquals(16.862496851561012, values.get("sc4"), 0.00001); // bus 4 : expected in doc =  16.2277 kA and in CGMES doc = 16.1686 kA
+        assertEquals(34.452883063364084, values.get("sc5"), 0.0001); // bus 5 : expected in doc =  33.1894 kA and in CGMES doc = 33.0764 kA
+        assertEquals(38.83333954687385, values.get("sc6"), 0.001); // bus 6 : expected in doc =  37.5629 kA and in CGMES doc = 37.5547 kA
+
+        assertEquals(26.09914297220819, values.get("sc7"), 0.0001); // bus 7 : expected in doc =  25.5895 kA and in CGMES doc = 25.5862 kA
+        assertEquals(26.04323218798688, values.get("sc7z"), 0.0001); // bus 7 : with z not zero
+
+        assertEquals(12.923781384471045, values.get("sc8"), 0.0001); // bus 8 : expected in doc =  13.5778 kA and in CGMES doc = 13.632 kA
+        assertEquals(12.882024685656189, values.get("sc8z"), 0.0001); // bus 8 : with z not zero
+    }
+
+    public List<ShortCircuitFault> buildTriphasedFaultList() {
+        List<ShortCircuitFault> faultList = new ArrayList<>();
+        for (int i = 1; i <= 8; i++) {
+            faultList.add(createFault("sc" + i, "Bus" + i, Complex.ZERO, ShortCircuitFault.ShortCircuitType.TRIPHASED_GROUND));
+        }
+        faultList.add(createFault("sc7z", "Bus7", FAULT_IMPEDANCE_TRIPHASED, ShortCircuitFault.ShortCircuitType.TRIPHASED_GROUND));
+        faultList.add(createFault("sc8z", "Bus8", FAULT_IMPEDANCE_TRIPHASED, ShortCircuitFault.ShortCircuitType.TRIPHASED_GROUND));
+        return faultList;
+    }
+
+    public List<ShortCircuitFault> buildMonophasedFaultList() {
+        List<ShortCircuitFault> faultList = new ArrayList<>();
+        for (int i = 1; i <= 4; i++) {
+            faultList.add(createFault("sc" + i, "Bus" + (i + 1), Complex.ZERO, ShortCircuitFault.ShortCircuitType.MONOPHASED));
+        }
+        for (int i = 1; i <= 4; i++) {
+            faultList.add(createFault("sc" + i + "z", "Bus" + (i + 1), FAULT_IMPEDANCE_MONOPHASED, ShortCircuitFault.ShortCircuitType.MONOPHASED));
+        }
+        return faultList;
+    }
+
+    private ShortCircuitFault createFault(String id, String busName, Complex impedance, ShortCircuitFault.ShortCircuitType type) {
+        String busId = Objects.requireNonNull(busNameToId.get(busName), () -> "Unknown bus name: " + busName);
+        return new ShortCircuitFault(busId, id, busId, new ShortCircuitFaultImpedance(impedance), type);
+    }
+
+    public Map<String, Double> getRunResultUnbalanced(ShortCircuitUnbalancedEngine scbEngine) {
+        scbEngine.run();
+        Map<String, Double> values = new HashMap<>();
+        for (Map.Entry<ShortCircuitFault, ShortCircuitResult> res : scbEngine.getResultsPerFault().entrySet()) {
+            values.put(res.getKey().getFaultId(), res.getValue().getIk().abs());
+            ShortCircuitResultPrinter scPrinter = new ShortCircuitResultPrinter(res.getValue());
+            scPrinter.printShortCircuitResult();
+        }
+        return values;
+    }
+
+    public Map<String, Double> getrunResultBalanced(ShortCircuitBalancedEngine scbEngine) {
+
+        scbEngine.run();
+        Map<String, Double> results = new HashMap<>();
+        for (Map.Entry<ShortCircuitFault, ShortCircuitResult> res : scbEngine.getResultsPerFault().entrySet()) {
+            results.put(res.getKey().getFaultId(), res.getValue().getIk().abs());
+            ShortCircuitResultPrinter scPrinter = new ShortCircuitResultPrinter(res.getValue());
+            scPrinter.printShortCircuitResult();
+        }
+        return results;
+    }
+
+    public Network getCgmesNetwork() {
+        Properties parameters = new Properties();
+        parameters.setProperty("iidm.import.cgmes.post-processors", CgmesShortCircuitImportPostProcessor.NAME);
+        return Network.read(CgmesConformity1Catalog.miniBusBranch().dataSource(), parameters);
+
+    }
+
+}
