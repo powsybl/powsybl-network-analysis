@@ -433,7 +433,7 @@ public class AcEquationSystemCreator {
         checkNotDependentVoltageControl(voltageControl);
 
         // ensure reactive keys are up-to-date
-        voltageControl.updateReactiveKeys();
+        voltageControl.getControlledBus().updateControlsReactiveKeys();
 
         updateRemoteVoltageControlEquations(voltageControl, equationSystem, AcEquationType.DISTR_Q, AcEquationType.BUS_TARGET_Q);
     }
