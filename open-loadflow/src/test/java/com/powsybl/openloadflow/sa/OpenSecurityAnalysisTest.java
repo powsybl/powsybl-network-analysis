@@ -2512,6 +2512,111 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
     }
 
     @Test
+    void testLossOfGeneratorWithReactivePowerOnly() {
+        // a generator that does not regulate the voltage, with no active power and a reactive power target: losing it
+        // changes only the reactive balance of its bus
+        Network network = EurostagTutorialExample1Factory.create();
+        network.getVoltageLevel("VLLOAD").newGenerator()
+                .setId("GEN_Q")
+                .setBus("NLOAD")
+                .setConnectableBus("NLOAD")
+                .setMinP(0)
+                .setMaxP(100)
+                .setTargetP(0)
+                .setLocalTargetQ(50)
+                .newVoltageRegulation()
+                    .withRegulating(false)
+                    .add()
+                .add();
+        LoadFlowParameters lfParameters = new LoadFlowParameters();
+        SecurityAnalysisParameters securityAnalysisParameters = new SecurityAnalysisParameters().setLoadFlowParameters(lfParameters);
+        List<Contingency> contingencies = List.of(new Contingency("GEN_Q", new GeneratorContingency("GEN_Q")));
+
+        SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, createNetworkMonitors(network), securityAnalysisParameters);
+        double baseV = result.getPreContingencyResult().getNetworkResult().getBusResult("NLOAD").getV();
+        double postContingencyV = result.getPostContingencyResults().get(0).getNetworkResult().getBusResult("NLOAD").getV();
+
+        // the same network without the generator
+        network.getGenerator("GEN_Q").getTerminal().disconnect();
+        LoadFlowResult loadFlowResult = loadFlowRunner.run(network, lfParameters);
+        assertTrue(loadFlowResult.isFullyConverged());
+        double expectedV = network.getBusBreakerView().getBus("NLOAD").getV();
+        assertTrue(Math.abs(baseV - expectedV) > 1, "the generator should matter: " + baseV + " against " + expectedV);
+        assertEquals(expectedV, postContingencyV, LoadFlowAssert.DELTA_V);
+    }
+
+    @Test
+    void testContingencyAfterLossOfSingleRemoteVoltageController() {
+        // g1 is the only generator controlling voltage at b4 (remotely), g2 does not control voltage, g3 controls its local voltage
+        Network network = VoltageControlNetworkFactory.createWithGeneratorRemoteControl();
+        Generator g2 = network.getGenerator("g2");
+        g2.setLocalTargetQ(0).getVoltageRegulation().setRegulating(false);
+        Generator g3 = network.getGenerator("g3");
+        g3.getVoltageRegulation().setTerminal(g3.getTerminal(), 21.5);
+        // loss of g1 disables the voltage control, which has to be fully restored before simulating loss of g2
+        List<Contingency> contingencies = List.of(Contingency.generator("g1"), Contingency.generator("g2"));
+        List<StateMonitor> monitors = List.of(new StateMonitor(ContingencyContext.all(), Collections.emptySet(), Set.of("vl4"), Collections.emptySet()));
+
+        SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, monitors, new LoadFlowParameters());
+
+        assertSame(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getPreContingencyResult().getStatus());
+        assertEquals(413.4, result.getPreContingencyResult().getNetworkResult().getBusResult("b4").getV(), DELTA_V);
+        assertSame(PostContingencyComputationStatus.CONVERGED, getPostContingencyResult(result, "g1").getStatus());
+        PostContingencyResult g2Result = getPostContingencyResult(result, "g2");
+        assertSame(PostContingencyComputationStatus.CONVERGED, g2Result.getStatus());
+        assertEquals(413.4, g2Result.getNetworkResult().getBusResult("b4").getV(), DELTA_V);
+    }
+
+    @Test
+    void testContingencyAfterLossOfSharedRemoteVoltageController() {
+        // g1 and g3 share the voltage control of b4, g2 does not control voltage
+        Network network = VoltageControlNetworkFactory.createWithGeneratorRemoteControl();
+        network.getGenerator("g2").setLocalTargetQ(0).getVoltageRegulation().setRegulating(false);
+        // same reactive power for g1 and g3
+        checkReactivePowerDistributionAfterLossOfG1(network, 107.565, 107.565);
+    }
+
+    @Test
+    void testContingencyAfterPartialLossOfSharedRemoteVoltageController() {
+        // g1, g1Bis (same bus) and g3 share the voltage control of b4, g2 does not control voltage
+        Network network = VoltageControlNetworkFactory.createWithGeneratorRemoteControl();
+        network.getGenerator("g2").setLocalTargetQ(0).getVoltageRegulation().setRegulating(false);
+        Generator g1Bis = network.getVoltageLevel("vl1").newGenerator()
+                .setId("g1Bis")
+                .setBus("b1")
+                .setConnectableBus("b1")
+                .setMinP(0)
+                .setMaxP(200)
+                .setTargetP(0.1)
+                .setLocalTargetV(22)
+                .newVoltageRegulation()
+                .withRegulating(true)
+                .withMode(RegulationMode.VOLTAGE)
+                .add()
+                .add();
+        g1Bis.getVoltageRegulation().setTerminal(network.getTwoWindingsTransformer("tr1").getTerminal2(), 413.4);
+        // b1 stays a controller bus after loss of g1. Once g1 is restored, b1 has twice the reactive power of b3
+        checkReactivePowerDistributionAfterLossOfG1(network, 142.988, 71.494);
+    }
+
+    /**
+     * Check the reactive power of controller buses b1 and b3 after loss of g2, which must not depend on a previous
+     * simulation of the loss of g1.
+     */
+    private void checkReactivePowerDistributionAfterLossOfG1(Network network, double expectedQ1, double expectedQ3) {
+        List<StateMonitor> monitors = List.of(new StateMonitor(ContingencyContext.all(), Set.of("tr1", "tr3"), Collections.emptySet(), Collections.emptySet()));
+        Contingency g1Contingency = Contingency.generator("g1");
+        Contingency g2Contingency = Contingency.generator("g2");
+        for (List<Contingency> contingencies : List.of(List.of(g2Contingency), List.of(g1Contingency, g2Contingency))) {
+            SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, monitors, new LoadFlowParameters());
+            PostContingencyResult g2Result = getPostContingencyResult(result, "g2");
+            assertSame(PostContingencyComputationStatus.CONVERGED, g2Result.getStatus());
+            assertEquals(expectedQ1, g2Result.getNetworkResult().getBranchResult("tr1").getQ1(), DELTA_POWER);
+            assertEquals(expectedQ3, g2Result.getNetworkResult().getBranchResult("tr3").getQ1(), DELTA_POWER);
+        }
+    }
+
+    @Test
     void testWithReactivePowerRemoteControl() {
         Network network = ReactivePowerControlNetworkFactory.createWithGeneratorRemoteControl();
         List<StateMonitor> monitors = List.of(new StateMonitor(ContingencyContext.all(), Set.of("l14", "l34"), Collections.emptySet(), Collections.emptySet()));
