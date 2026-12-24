@@ -12,24 +12,42 @@ package com.powsybl.na.equations.ac;
  */
 public class AcEquationSystemCreationParameters {
 
+    public static final boolean FIXED_JACOBIAN_DEFAULT_VALUE = false;
+
     private final boolean forceA1Var;
+
+    private final boolean fixedJacobian;
 
     public AcEquationSystemCreationParameters() {
         this(false);
     }
 
     public AcEquationSystemCreationParameters(boolean forceA1Var) {
+        this(forceA1Var, FIXED_JACOBIAN_DEFAULT_VALUE);
+    }
+
+    public AcEquationSystemCreationParameters(boolean forceA1Var, boolean fixedJacobian) {
         this.forceA1Var = forceA1Var;
+        this.fixedJacobian = fixedJacobian;
     }
 
     public boolean isForceA1Var() {
         return forceA1Var;
     }
 
+    /**
+     * Check if the equation system has to be created with a fixed index, so that the Jacobian matrix keeps the same
+     * structure when equations are switched.
+     */
+    public boolean isFixedJacobian() {
+        return fixedJacobian;
+    }
+
     @Override
     public String toString() {
         return "AcEquationSystemCreationParameters(" +
                 "forceA1Var=" + forceA1Var +
+                ", fixedJacobian=" + fixedJacobian +
                 ')';
     }
 }

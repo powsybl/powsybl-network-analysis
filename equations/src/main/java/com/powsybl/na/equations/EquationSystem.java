@@ -18,12 +18,13 @@ import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.io.Writer;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
-public class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> {
+public final class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> {
 
     private final Map<Pair<Integer, E>, SingleEquation<V, E>> equations = new HashMap<>();
 
@@ -43,15 +44,38 @@ public class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     private final EquationSystemIndex<V, E> index;
 
-    public EquationSystem(Class<E> equationClass, LfElementContainer elementContainer) {
-        this(equationClass, elementContainer, new VariableSet<>());
+    private EquationSystem(Class<E> equationClass, LfElementContainer elementContainer,
+                           Function<EquationSystem<V, E>, EquationSystemIndex<V, E>> indexFactory) {
+        this.elementContainer = Objects.requireNonNull(elementContainer);
+        variableSet = new VariableSet<>();
+        equationArrays = new EnumMap<>(equationClass);
+        // has to be created last, as the index needs a reference to this equation system
+        index = indexFactory.apply(this);
     }
 
-    public EquationSystem(Class<E> equationClass, LfElementContainer elementContainer, VariableSet<V> variableSet) {
-        this.elementContainer = Objects.requireNonNull(elementContainer);
-        this.variableSet = Objects.requireNonNull(variableSet);
-        index = new EquationSystemIndex<>(this);
-        equationArrays = new EnumMap<>(equationClass);
+    /**
+     * Create an equation system with a classical index, rebuilt when equations are activated or deactivated.
+     */
+    public static <V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> EquationSystem<V, E> create(
+            Class<E> equationClass, LfElementContainer elementContainer) {
+        return new EquationSystem<>(equationClass, elementContainer, EquationSystemIndex::new);
+    }
+
+    /**
+     * Create an equation system with a fixed index (see {@link FixedEquationSystemIndex}), so that the Jacobian
+     * matrix keeps the same structure when equations are activated or deactivated.
+     */
+    public static <V extends Enum<V> & Quantity, E extends Enum<E> & Quantity> EquationSystem<V, E> createWithFixedIndex(
+            Class<E> equationClass, LfElementContainer elementContainer, VariablePairing<V, E> variablePairing) {
+        Objects.requireNonNull(variablePairing);
+        return new EquationSystem<>(equationClass, elementContainer, es -> new FixedEquationSystemIndex<>(es, variablePairing));
+    }
+
+    /**
+     * Check if this equation system has a fixed index.
+     */
+    public boolean hasFixedIndex() {
+        return index.isFixed();
     }
 
     public VariableSet<V> getVariableSet() {
@@ -72,6 +96,10 @@ public class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
 
     public Collection<SingleEquation<V, E>> getEquations() {
         return equations.values();
+    }
+
+    public int getElementCount(ElementType elementType) {
+        return elementContainer.getElementCount(elementType);
     }
 
     private void indexTerm(SingleEquationTerm<V, E> equationTerm) {
@@ -223,7 +251,7 @@ public class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
         Objects.requireNonNull(type);
         EquationArray<V, E> equationArray = equationArrays.get(type);
         if (equationArray == null) {
-            equationArray = new EquationArray<>(type, elementContainer.getElementCount(type.getElementType()), this);
+            equationArray = new EquationArray<>(type, getElementCount(type.getElementType()), this);
             for (int elementNum = 0; elementNum < elementContainer.getElementCount(type.getElementType()); elementNum++) {
                 equationArray.setElementActive(elementNum, !elementContainer.getElement(type.getElementType(), elementNum).isDisabled());
             }
@@ -241,23 +269,22 @@ public class EquationSystem<V extends Enum<V> & Quantity, E extends Enum<E> & Qu
         return Optional.ofNullable(equationArrays.get(type));
     }
 
+    private String getName(Quantity type, int elementNum) {
+        return elementContainer.getElement(type.getElementType(), elementNum).getId() + "/" + type;
+    }
+
     public List<String> getRowNames() {
-        return index.getSortedVariablesToFind().stream()
-                .map(v -> elementContainer.getElement(v.getType().getElementType(), v.getElementNum()).getId() + "/" + v.getType())
+        return index.getVariablesWithRow().stream()
+                .map(v -> getName(v.getType(), v.getElementNum()))
                 .collect(Collectors.toList());
     }
 
     public List<String> getColumnNames() {
         List<String> columnNames = new ArrayList<>();
-        columnNames.addAll(index.getSortedSingleEquationsToSolve().stream()
-                .map(e -> elementContainer.getElement(e.getType().getElementType(), e.getElementNum()).getId() + "/" + e.getType())
-                .toList());
-        for (var equationArray : equationArrays.values()) {
-            for (int elementNum = 0; elementNum < equationArray.getElementCount(); elementNum++) {
-                if (equationArray.isElementActive(elementNum)) {
-                    columnNames.add(elementContainer.getElement(equationArray.getType().getElementType(), elementNum).getId() + "/" + equationArray.getType());
-                }
-            }
+        for (int column = 0; column < index.getColumnCount(); column++) {
+            Equation<V, E> equation = index.getEquationAtColumn(column);
+            // with a fixed index, a column can have no equation
+            columnNames.add(equation != null ? getName(equation.getType(), equation.getElementNum()) : "-");
         }
         return columnNames;
     }

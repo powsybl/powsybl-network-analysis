@@ -28,6 +28,11 @@ public class NewtonRaphsonFactory implements AcSolverFactory {
     public static final String NAME = "NEWTON_RAPHSON";
 
     @Override
+    public boolean isFixedJacobianSupported() {
+        return true;
+    }
+
+    @Override
     public String getName() {
         return NAME;
     }

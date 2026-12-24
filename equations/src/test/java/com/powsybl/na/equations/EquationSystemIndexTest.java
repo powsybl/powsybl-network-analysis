@@ -79,7 +79,7 @@ class EquationSystemIndexTest {
     @Test
     void test() {
         LfNetwork network = Mockito.mock(LfNetwork.class);
-        EquationSystem<TestVariableType, TestEquationType> equationSystem = new EquationSystem<>(TestEquationType.class, network);
+        EquationSystem<TestVariableType, TestEquationType> equationSystem = EquationSystem.create(TestEquationType.class, network);
         equationSystem.getIndex().addListener(new EquationSystemIndexListener<>() {
             @Override
             public void onVariableChange(Variable<TestVariableType> variable, ChangeType changeType) {

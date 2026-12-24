@@ -328,6 +328,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
 
     public static final String NETWORK_CACHE_SCOPE_PARAM_NAME = "networkCacheScope";
 
+    public static final String FIXED_JACOBIAN_PARAM_NAME = "fixedJacobian";
+
     public static <E extends Enum<E>> List<Object> getEnumPossibleValues(Class<E> enumClass) {
         return EnumSet.allOf(enumClass).stream().map(Enum::name).collect(Collectors.toList());
     }
@@ -653,7 +655,10 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
                 NETWORK_VARIANT_POOL_SIZE_DEFAULT_VALUE, ParameterScope.TECHNICAL, FAST_RESTART_CATEGORY_KEY),
         new Parameter(NETWORK_CACHE_SCOPE_PARAM_NAME, ParameterType.STRING,
                 "Network cache scope, to get several independent cache entries for a same network and variant (null means a single entry per network and variant)",
-                NETWORK_CACHE_SCOPE_DEFAULT_VALUE, null, ParameterScope.TECHNICAL, FAST_RESTART_CATEGORY_KEY)
+                NETWORK_CACHE_SCOPE_DEFAULT_VALUE, null, ParameterScope.TECHNICAL, FAST_RESTART_CATEGORY_KEY),
+        new Parameter(FIXED_JACOBIAN_PARAM_NAME, ParameterType.BOOLEAN,
+                "Keep the same Jacobian matrix structure when equations are switched (PV/PQ switches for instance)",
+                AcEquationSystemCreationParameters.FIXED_JACOBIAN_DEFAULT_VALUE, ParameterScope.TECHNICAL, SOLVER_CATEGORY_KEY)
     );
 
     public enum VoltageInitModeOverride {
@@ -857,6 +862,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
     private int networkVariantPoolSize = NETWORK_VARIANT_POOL_SIZE_DEFAULT_VALUE;
 
     private String networkCacheScope = NETWORK_CACHE_SCOPE_DEFAULT_VALUE;
+
+    private boolean fixedJacobian = AcEquationSystemCreationParameters.FIXED_JACOBIAN_DEFAULT_VALUE;
 
     public static double checkParameterValue(double parameterValue, boolean condition, String parameterName) {
         if (!condition) {
@@ -1712,6 +1719,19 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
         return this;
     }
 
+    public boolean isFixedJacobian() {
+        return fixedJacobian;
+    }
+
+    /**
+     * Set to true to keep the same Jacobian matrix structure when equations are switched (PV/PQ switches for
+     * instance), so that the matrix does not have to be rebuilt and fully decomposed again.
+     */
+    public OpenLoadFlowParameters setFixedJacobian(boolean fixedJacobian) {
+        this.fixedJacobian = fixedJacobian;
+        return this;
+    }
+
     public static OpenLoadFlowParameters load() {
         return load(PlatformConfig.defaultConfig());
     }
@@ -1856,6 +1876,7 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
         config.getOptionalBooleanProperty(ALLOW_NON_LINEAR_SHUNT_ZERO_SECTION_PARAM_NAME).ifPresent(this::setAllowNonLinearShuntZeroSection);
         config.getOptionalIntProperty(NETWORK_VARIANT_POOL_SIZE_PARAM_NAME).ifPresent(this::setNetworkVariantPoolSize);
         config.getOptionalStringProperty(NETWORK_CACHE_SCOPE_PARAM_NAME).ifPresent(this::setNetworkCacheScope);
+        config.getOptionalBooleanProperty(FIXED_JACOBIAN_PARAM_NAME).ifPresent(this::setFixedJacobian);
     }
 
     public OpenLoadFlowParameters update(Map<String, String> properties) {
@@ -2038,6 +2059,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
         if (properties.containsKey(NETWORK_CACHE_SCOPE_PARAM_NAME)) {
             setNetworkCacheScope(properties.get(NETWORK_CACHE_SCOPE_PARAM_NAME));
         }
+        Optional.ofNullable(properties.get(FIXED_JACOBIAN_PARAM_NAME))
+                .ifPresent(prop -> this.setFixedJacobian(Boolean.parseBoolean(prop)));
         return this;
     }
 
@@ -2127,6 +2150,7 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
         map.put(ALLOW_NON_LINEAR_SHUNT_ZERO_SECTION_PARAM_NAME, allowNonLinearShuntZeroSection);
         map.put(NETWORK_VARIANT_POOL_SIZE_PARAM_NAME, networkVariantPoolSize);
         map.put(NETWORK_CACHE_SCOPE_PARAM_NAME, networkCacheScope);
+        map.put(FIXED_JACOBIAN_PARAM_NAME, fixedJacobian);
         return map;
     }
 
@@ -2334,7 +2358,7 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
 
         var networkParameters = getNetworkParameters(parameters, parametersExt, slackBusSelector, connectivityFactory, breakers);
 
-        var equationSystemCreationParameters = new AcEquationSystemCreationParameters(forceA1Var);
+        var equationSystemCreationParameters = new AcEquationSystemCreationParameters(forceA1Var, parametersExt.isFixedJacobian());
 
         VoltageInitializer voltageInitializer = getExtendedVoltageInitializer(parameters, parametersExt, networkParameters, matrixFactory);
 
@@ -2567,7 +2591,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
                 extension1.isAcDcNetwork() == extension2.isAcDcNetwork() &&
                 extension1.isAllowNonLinearShuntZeroSection() == extension2.isAllowNonLinearShuntZeroSection() &&
                 extension1.getNetworkVariantPoolSize() == extension2.getNetworkVariantPoolSize() &&
-                Objects.equals(extension1.getNetworkCacheScope(), extension2.getNetworkCacheScope());
+                Objects.equals(extension1.getNetworkCacheScope(), extension2.getNetworkCacheScope()) &&
+                extension1.isFixedJacobian() == extension2.isFixedJacobian();
     }
 
     public static OpenLoadFlowParameters clone(OpenLoadFlowParameters extension) {
@@ -2655,7 +2680,8 @@ public class OpenLoadFlowParameters extends AbstractExtension<LoadFlowParameters
                 .setAcDcNetwork(extension.isAcDcNetwork())
                 .setAllowNonLinearShuntZeroSection(extension.isAllowNonLinearShuntZeroSection())
                 .setNetworkVariantPoolSize(extension.getNetworkVariantPoolSize())
-                .setNetworkCacheScope(extension.getNetworkCacheScope());
+                .setNetworkCacheScope(extension.getNetworkCacheScope())
+                .setFixedJacobian(extension.isFixedJacobian());
     }
 
     public static LoadFlowParameters clone(LoadFlowParameters parameters) {

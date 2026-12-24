@@ -45,6 +45,15 @@ public interface AcSolverFactory {
 
     String getName();
 
+    /**
+     * Check if the solver supports an equation system with a fixed index (see
+     * {@link com.powsybl.na.equations.FixedEquationSystemIndex}), where rows and columns do not depend on the
+     * activation status of variables and equations: some of the columns can have no equation.
+     */
+    default boolean isFixedJacobianSupported() {
+        return false;
+    }
+
     AcSolverParameters createParameters(LoadFlowParameters parameters);
 
     AcSolver create(LfNetwork network,
