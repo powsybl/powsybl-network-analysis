@@ -206,7 +206,7 @@ class AcLoadFlowBoundaryTest {
         LoadFlowResult result2 = loadFlowRunner.run(network, parameters);
         assertTrue(result2.isFullyConverged());
         assertActivePowerEquals(101.0, bl1.getTerminal());
-        assertReactivePowerEquals(-33.888, bl1.getTerminal());
+        assertReactivePowerEquals(-33.790, bl1.getTerminal());
 
         parameters.setDc(true);
         LoadFlowResult result3 = loadFlowRunner.run(network, parameters);

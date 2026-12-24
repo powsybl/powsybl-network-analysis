@@ -155,4 +155,57 @@ public class ZeroImpedanceNetworkFactory extends AbstractLoadFlowNetworkFactory 
         createLine(network, b2, b3, "l23", 0, 0);
         return network;
     }
+
+    /**
+     *         /‾‾\  /‾‾\              /‾‾\
+     * g1 -- b1    b2    b3 == b4 == b5    b6 -- l6
+     *         \__/  \__/      |       \__/
+     *                         b7
+     *                         |
+     *                         l7
+     */
+    public static Network createWith7BusesNonImpedantSubNetwork() {
+        Network network = Network.create("test", "code");
+        Bus b1 = createBus(network, "s", "b1");
+        Bus b2 = createBus(network, "s", "b2");
+        Bus b3 = createBus(network, "s", "b3");
+        Bus b4 = createBus(network, "s", "b4");
+        Bus b5 = createBus(network, "s", "b5");
+        Bus b6 = createBus(network, "s", "b6");
+        Bus b7 = createBus(network, "s", "b7");
+        createGenerator(b1, "g1", 4);
+        createLoad(b6, "ld6", 2);
+        createLoad(b7, "ld7", 2);
+        createLine(network, b1, b2, "l12-1", 0.1);
+        createLine(network, b1, b2, "l12-2", 0.1);
+        createLine(network, b2, b3, "l23-1", 0.1);
+        createLine(network, b2, b3, "l23-2", 0.1);
+        createLine(network, b3, b4, "l34", 0);
+        createLine(network, b4, b5, "l45", 0);
+        createLine(network, b4, b7, "l47", 0.1);
+        createLine(network, b5, b6, "l56-1", 0.1);
+        createLine(network, b5, b6, "l56-2", 0.1);
+        return network;
+    }
+
+    /**       //==\\      //==\\
+     * g1 -- b1 == b2 -- b3    b4 -- l4
+     *        \\==//      \\==//
+     */
+    public static Network createWith4Buses2NonImpedantSubNetworks() {
+        Network network = Network.create("test", "code");
+        Bus b1 = createBus(network, "s", "b1");
+        Bus b2 = createBus(network, "s", "b2");
+        Bus b3 = createBus(network, "s", "b3");
+        Bus b4 = createBus(network, "s", "b4");
+        createGenerator(b1, "g1", 2);
+        createLoad(b4, "ld4", 2);
+        createLine(network, b1, b2, "l12-1", 0.0);
+        createLine(network, b1, b2, "l12-2", 0.0);
+        createLine(network, b1, b2, "l12-3", 0.0);
+        createLine(network, b2, b3, "l23", 0.1);
+        createLine(network, b3, b4, "l34-1", 0.0);
+        createLine(network, b3, b4, "l34-2", 0.0);
+        return network;
+    }
 }

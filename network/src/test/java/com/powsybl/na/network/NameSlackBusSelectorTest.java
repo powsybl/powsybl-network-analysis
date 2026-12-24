@@ -71,6 +71,6 @@ class NameSlackBusSelectorTest {
                 .setBreakers(true);
         lfNetworks = Networks.load(network, parameters);
         lfNetwork = lfNetworks.get(0);
-        assertEquals("NGEN", lfNetwork.getSynchronousNetworks().get(0).getSlackBuses().get(0).getId());
+        assertEquals("NEW_BUS", lfNetwork.getSynchronousNetworks().get(0).getSlackBuses().get(0).getId());
     }
 }

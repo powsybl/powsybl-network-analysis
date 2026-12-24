@@ -792,7 +792,8 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                 lfParametersExt.getSlackBusesIds(),
                 lfParametersExt.getPlausibleActivePowerLimit(),
                 lfParametersExt.getMostMeshedSlackBusSelectorMaxNominalVoltagePercentile(),
-                lfParametersExt.getSlackBusCountryFilter());
+                lfParametersExt.getSlackBusCountryFilter(),
+                LoadFlowModel.AC);
         if (lfParameters.isReadSlackBus()) {
             slackBusSelector = new NetworkSlackBusSelector(network, lfParametersExt.getSlackBusCountryFilter(), slackBusSelector);
         }
