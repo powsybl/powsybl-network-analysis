@@ -8,11 +8,10 @@
 package com.powsybl.na.network;
 
 import com.powsybl.iidm.network.Country;
+import org.apache.commons.lang3.tuple.Pair;
 import org.apache.commons.math3.stat.descriptive.rank.Percentile;
-import org.jgrapht.Graph;
 
 import java.util.*;
-import java.util.function.BinaryOperator;
 import java.util.stream.Collectors;
 
 /**
@@ -45,6 +44,60 @@ public class MostMeshedSlackBusSelector extends AbstractSlackBusSelector {
         this.loadFlowModel = Objects.requireNonNull(loadFlowModel);
     }
 
+    private LfBus getOtherSide(LfBranch branch, LfBus bus) {
+        if (branch.getBus1() == bus) {
+            return branch.getBus2();
+        } else {
+            return branch.getBus1();
+        }
+    }
+
+    private void exploreZeroImpedanceNetwork(LfBus root, ArrayDeque<LfBus> toVisit, Set<LfBus> visited) {
+        toVisit.clear();
+        toVisit.add(root);
+
+        visited.clear();
+        visited.add(root);
+
+        while (!toVisit.isEmpty()) {
+            LfBus current = toVisit.poll();
+
+            for (LfBranch branch : current.getBranches()) {
+                LfBus dest = getOtherSide(branch, current);
+                if (dest == null || branch.isDisabled()) {
+                    continue;
+                }
+
+                if (branch.isZeroImpedance(loadFlowModel) && visited.add(dest)) {
+                    toVisit.push(dest);
+                }
+            }
+        }
+    }
+
+    private Pair<LfBus, Integer> computeZeroImpedanceNetworkDegree(Set<LfBus> available, Set<LfBus> zeroImpedanceNetwork) {
+        int degree = 0;
+        LfBus representative = null;
+
+        for (LfBus bus : zeroImpedanceNetwork) {
+            if (!bus.isFictitious() && filterByCountry(bus) && available.contains(bus)) {
+                if (representative == null || REPRESENTATIVE_ORDER.compare(representative, bus) >= 0) {
+                    representative = bus;
+                }
+            }
+
+            for (LfBranch branch : bus.getBranches()) {
+                if (!branch.isZeroImpedance(loadFlowModel)
+                        && branch.isConnectedAtBothSides()
+                        && !(zeroImpedanceNetwork.contains(branch.getBus1()) && zeroImpedanceNetwork.contains(branch.getBus2()))) {
+                    degree++;
+                }
+            }
+        }
+
+        return Pair.of(representative, degree);
+    }
+
     /**
      * Filter the input list to retain only buses that are non-fictitious
      * and inside the country set (if non-empty).
@@ -52,58 +105,27 @@ public class MostMeshedSlackBusSelector extends AbstractSlackBusSelector {
      * and only one of them is retained (the one with the highest nominal voltage).
      *
      * @param buses initial candidates buses.
-     * @return filtered candidates buses.
+     * @return filtered candidates buses and for each bus, its degree
      */
-    private List<LfBus> getCandidateBuses(List<LfBus> buses) {
-        // create zero impedance networks if needed
-        buses.getFirst().getNetwork().getZeroImpedanceNetworks(loadFlowModel);
+    private Map<LfBus, Integer> getCandidateBuses(List<LfBus> buses) {
+        Set<LfBus> available = new HashSet<>(buses);
 
-        // store for each zero impedance network, the bus with the highest nominal V
-        Map<LfZeroImpedanceNetwork, LfBus> representatives = new HashMap<>();
-        List<LfBus> candidates = new ArrayList<>();
+        Set<LfBus> visited = new HashSet<>();
+        ArrayDeque<LfBus> toVisit = new ArrayDeque<>();
+
+        Map<LfBus, Integer> candidates = new HashMap<>();
         for (LfBus bus : buses) {
-            if (bus.isFictitious() || !filterByCountry(bus)) {
+            if (!available.contains(bus) || bus.isFictitious() || !filterByCountry(bus)) {
                 continue;
             }
 
-            LfZeroImpedanceNetwork zin = bus.getZeroImpedanceNetwork(loadFlowModel);
-            if (zin == null) {
-                candidates.add(bus);
-            } else {
-                representatives.merge(zin, bus, BinaryOperator.minBy(REPRESENTATIVE_ORDER));
-            }
+            exploreZeroImpedanceNetwork(bus, toVisit, visited);
+            var result = computeZeroImpedanceNetworkDegree(available, visited);
+            available.removeAll(visited);
+            candidates.put(result.getKey(), result.getValue());
         }
-        candidates.addAll(representatives.values());
 
         return candidates;
-    }
-
-    /**
-     * The degree of a zero impedance network is the number of impedant branches connected at
-     * both sides with exactly one endpoint in the zero impedance network.
-     *
-     * @param zin the zero impedance network whose degree is to be returned.
-     * @return the degree of network.
-     */
-    private int getZeroImpedanceNetworkDegree(LfZeroImpedanceNetwork zin) {
-        Graph<LfBus, LfBranch> graph = zin.getGraph();
-        long size = graph.vertexSet().stream()
-                .flatMap(bus -> bus.getBranches().stream())
-                .filter(branch -> !branch.isZeroImpedance(loadFlowModel)
-                        && branch.isConnectedAtBothSides()
-                        && !(graph.containsVertex(branch.getBus1()) && graph.containsVertex(branch.getBus2())))
-                .count();
-        return (int) size;
-    }
-
-    private int getBranchCountConnectedAtBothSides(LfBus bus, Map<LfZeroImpedanceNetwork, Integer> zinDegrees) {
-        LfZeroImpedanceNetwork zeroImpedanceNetwork = bus.getZeroImpedanceNetwork(loadFlowModel);
-
-        if (zeroImpedanceNetwork == null) {
-            return (int) bus.getBranches().stream().filter(LfBranch::isConnectedAtBothSides).count();
-        } else {
-            return zinDegrees.computeIfAbsent(zeroImpedanceNetwork, this::getZeroImpedanceNetworkDegree);
-        }
     }
 
     @Override
@@ -113,21 +135,21 @@ public class MostMeshedSlackBusSelector extends AbstractSlackBusSelector {
         }
 
         // get all candidate buses (non-fictitious, filtered by country filter, one per zero impedance network)
-        List<LfBus> candidates = getCandidateBuses(buses);
+        Map<LfBus, Integer> candidates = getCandidateBuses(buses);
 
-        double[] nominalVoltages = candidates.stream()
+        double[] nominalVoltages = candidates.keySet().stream()
                 .map(LfBus::getNominalV).mapToDouble(Double::valueOf).toArray();
         double maxNominalV = new Percentile()
                 .withEstimationType(Percentile.EstimationType.R_3)
                 .evaluate(nominalVoltages, maxNominalVoltagePercentile);
 
         // select the most meshed bus among candidate buses with the highest nominal voltage
-        Map<LfZeroImpedanceNetwork, Integer> zinDegrees = new HashMap<>();
-        List<LfBus> slackBuses = candidates.stream()
-                .filter(bus -> bus.getNominalV() == maxNominalV)
-                .sorted(Comparator.comparingInt((LfBus b) -> getBranchCountConnectedAtBothSides(b, zinDegrees))
-                        .thenComparing(Comparator.comparing(LfBus::getId).reversed()).reversed())
+        List<LfBus> slackBuses = candidates.entrySet().stream()
+                .filter(entry -> entry.getKey().getNominalV() == maxNominalV)
+                .sorted(Map.Entry.<LfBus, Integer>comparingByValue()
+                        .thenComparing(Comparator.comparing((Map.Entry<LfBus, Integer> e) -> e.getKey().getId()).reversed()).reversed())
                 .limit(limit)
+                .map(Map.Entry::getKey)
                 .collect(Collectors.toList());
 
         return new SelectedSlackBus(slackBuses, "Most meshed bus");
