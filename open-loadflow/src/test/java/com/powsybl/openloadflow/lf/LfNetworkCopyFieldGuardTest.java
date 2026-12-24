@@ -52,7 +52,7 @@ class LfNetworkCopyFieldGuardTest {
                 "zeroImpedanceContextByModel", "a1", "generatorReactivePowerControl", "asymLine", "dummyP", "dummyQ"));
         expected.put(innerClass(AbstractLfBranch.class, "ZeroImpedanceContext"), Set.of("spanningTreeEdge", "zeroImpedance"));
         expected.put(AbstractLfBus.class, Set.of("slack", "reference", "v", "calculatedV", "angle", "hasGeneratorsWithSlope", "generatorVoltageControlEnabled",
-                "generatorReactivePowerControlEnabled", "generationTargetP", "generationTargetQ", "invalidatedGenerationTargetQ", "qLimitType", "generators",
+                "generatorReactivePowerControlEnabled", "generationTargetP", "generationTargetQ", "qLimitType", "generators",
                 "converters", "shunt", "controllerShunt", "svcShunt", "distributedOnConformLoad", "loads", "loadTargetP", "loadTargetQ", "branches", "hvdcs",
                 "generatorVoltageControl", "generatorReactivePowerControl", "transformerVoltageControl", "voltageSourceConverterVoltageControl", "shuntVoltageControl",
                 "p", "q", "remoteControlReactivePercent", "zeroImpedanceNetwork", "asym", "area", "isGenerationTargetQFrozen", "hasTargetQDependingOnTargetP", "numSC"));
