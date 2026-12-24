@@ -391,11 +391,11 @@ public class AcEquationSystemCreator {
                         q = new ClosedBranchSide1ReactiveFlowEquationTerm(branch, controllerBus, otherSideBus, variableSet, deriveA1, deriveR1);
                         branch.addAdditionalClosedQ1(q);
                         if (branch.isDisconnectionAllowedSide2()) {
-                            openQ = new OpenBranchSide2ReactiveFlowEquationTerm(branch, controllerBus, variableSet);
+                            openQ = createOpenBranchSide2ReactiveFlowEquationTerm(branch, controllerBus, variableSet);
                             branch.addAdditionalOpenQ1(openQ);
                         }
                     } else {
-                        q = new OpenBranchSide2ReactiveFlowEquationTerm(branch, controllerBus, variableSet);
+                        q = createOpenBranchSide2ReactiveFlowEquationTerm(branch, controllerBus, variableSet);
                         branch.addAdditionalOpenQ1(q);
                     }
                 } else {
@@ -404,11 +404,11 @@ public class AcEquationSystemCreator {
                         q = new ClosedBranchSide2ReactiveFlowEquationTerm(branch, otherSideBus, controllerBus, variableSet, deriveA1, deriveR1);
                         branch.addAdditionalClosedQ2(q);
                         if (branch.isDisconnectionAllowedSide1()) {
-                            openQ = new OpenBranchSide1ReactiveFlowEquationTerm(branch, controllerBus, variableSet);
+                            openQ = createOpenBranchSide1ReactiveFlowEquationTerm(branch, controllerBus, variableSet);
                             branch.addAdditionalOpenQ2(openQ);
                         }
                     } else {
-                        q = new OpenBranchSide1ReactiveFlowEquationTerm(branch, controllerBus, variableSet);
+                        q = createOpenBranchSide1ReactiveFlowEquationTerm(branch, controllerBus, variableSet);
                         branch.addAdditionalOpenQ2(q);
                     }
                 }
@@ -736,13 +736,13 @@ public class AcEquationSystemCreator {
             closedI1 = createClosedBranchSide1CurrentMagnitudeEquationTerm(branch, bus1, bus2, deriveA1, deriveR1, equationSystem);
             closedI2 = createClosedBranchSide2CurrentMagnitudeEquationTerm(branch, bus1, bus2, deriveA1, deriveR1, equationSystem);
             if (branch.isDisconnectionAllowedSide1()) {
-                openP2 = new OpenBranchSide1ActiveFlowEquationTerm(branch, bus2, equationSystem.getVariableSet());
-                openQ2 = new OpenBranchSide1ReactiveFlowEquationTerm(branch, bus2, equationSystem.getVariableSet());
+                openP2 = createOpenBranchSide1ActiveFlowEquationTerm(branch, bus2, equationSystem);
+                openQ2 = createOpenBranchSide1ReactiveFlowEquationTerm(branch, bus2, equationSystem);
                 openI2 = new OpenBranchSide1CurrentMagnitudeEquationTerm(branch, bus2, equationSystem.getVariableSet());
             }
             if (branch.isDisconnectionAllowedSide2()) {
-                openP1 = new OpenBranchSide2ActiveFlowEquationTerm(branch, bus1, equationSystem.getVariableSet());
-                openQ1 = new OpenBranchSide2ReactiveFlowEquationTerm(branch, bus1, equationSystem.getVariableSet());
+                openP1 = createOpenBranchSide2ActiveFlowEquationTerm(branch, bus1, equationSystem);
+                openQ1 = createOpenBranchSide2ReactiveFlowEquationTerm(branch, bus1, equationSystem);
                 openI1 = new OpenBranchSide2CurrentMagnitudeEquationTerm(branch, bus1, equationSystem.getVariableSet(), deriveR1);
             }
             p1 = closedP1;
@@ -752,8 +752,8 @@ public class AcEquationSystemCreator {
             q2 = closedQ2;
             i2 = closedI2;
         } else if (bus1 != null) {
-            openP1 = new OpenBranchSide2ActiveFlowEquationTerm(branch, bus1, equationSystem.getVariableSet());
-            openQ1 = new OpenBranchSide2ReactiveFlowEquationTerm(branch, bus1, equationSystem.getVariableSet());
+            openP1 = createOpenBranchSide2ActiveFlowEquationTerm(branch, bus1, equationSystem);
+            openQ1 = createOpenBranchSide2ReactiveFlowEquationTerm(branch, bus1, equationSystem);
             openI1 = new OpenBranchSide2CurrentMagnitudeEquationTerm(branch, bus1, equationSystem.getVariableSet(), deriveR1);
             p1 = openP1;
             q1 = openQ1;
@@ -762,8 +762,8 @@ public class AcEquationSystemCreator {
             q2 = EvaluableConstants.ZERO;
             i2 = EvaluableConstants.ZERO;
         } else if (bus2 != null) {
-            openP2 = new OpenBranchSide1ActiveFlowEquationTerm(branch, bus2, equationSystem.getVariableSet());
-            openQ2 = new OpenBranchSide1ReactiveFlowEquationTerm(branch, bus2, equationSystem.getVariableSet());
+            openP2 = createOpenBranchSide1ActiveFlowEquationTerm(branch, bus2, equationSystem);
+            openQ2 = createOpenBranchSide1ReactiveFlowEquationTerm(branch, bus2, equationSystem);
             openI2 = new OpenBranchSide1CurrentMagnitudeEquationTerm(branch, bus2, equationSystem.getVariableSet());
             p1 = EvaluableConstants.ZERO;
             q1 = EvaluableConstants.ZERO;
@@ -866,6 +866,46 @@ public class AcEquationSystemCreator {
                                                                                                                      boolean deriveA1, boolean deriveR1,
                                                                                                                      EquationSystem<AcVariableType, AcEquationType> equationSystem) {
         return new ClosedBranchSide2CurrentMagnitudeEquationTerm(branch, bus1, bus2, equationSystem.getVariableSet(), deriveA1, deriveR1);
+    }
+
+    protected EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide1ActiveFlowEquationTerm(LfBranch branch, LfBus bus2,
+                                                                                                   EquationSystem<AcVariableType, AcEquationType> equationSystem) {
+        return createOpenBranchSide1ActiveFlowEquationTerm(branch, bus2, equationSystem.getVariableSet());
+    }
+
+    protected static EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide1ActiveFlowEquationTerm(LfBranch branch, LfBus bus2,
+                                                                                                    VariableSet<AcVariableType> variableSet) {
+        return new OpenBranchSide1ActiveFlowEquationTerm(branch, bus2, variableSet);
+    }
+
+    protected EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide1ReactiveFlowEquationTerm(LfBranch branch, LfBus bus2,
+                                                                                                     EquationSystem<AcVariableType, AcEquationType> equationSystem) {
+        return createOpenBranchSide1ReactiveFlowEquationTerm(branch, bus2, equationSystem.getVariableSet());
+    }
+
+    protected static EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide1ReactiveFlowEquationTerm(LfBranch branch, LfBus bus2,
+                                                                                                      VariableSet<AcVariableType> variableSet) {
+        return new OpenBranchSide1ReactiveFlowEquationTerm(branch, bus2, variableSet);
+    }
+
+    protected EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide2ActiveFlowEquationTerm(LfBranch branch, LfBus bus1,
+                                                                                                   EquationSystem<AcVariableType, AcEquationType> equationSystem) {
+        return createOpenBranchSide2ActiveFlowEquationTerm(branch, bus1, equationSystem.getVariableSet());
+    }
+
+    protected static EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide2ActiveFlowEquationTerm(LfBranch branch, LfBus bus1,
+                                                                                                    VariableSet<AcVariableType> variableSet) {
+        return new OpenBranchSide2ActiveFlowEquationTerm(branch, bus1, variableSet);
+    }
+
+    protected EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide2ReactiveFlowEquationTerm(LfBranch branch, LfBus bus1,
+                                                                                                     EquationSystem<AcVariableType, AcEquationType> equationSystem) {
+        return createOpenBranchSide2ReactiveFlowEquationTerm(branch, bus1, equationSystem.getVariableSet());
+    }
+
+    protected static EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide2ReactiveFlowEquationTerm(LfBranch branch, LfBus bus1,
+                                                                                                      VariableSet<AcVariableType> variableSet) {
+        return new OpenBranchSide2ReactiveFlowEquationTerm(branch, bus1, variableSet);
     }
 
     protected void createImpedantBranchEquations(LfBranch branch, LfBus bus1, LfBus bus2, EquationSystem<AcVariableType, AcEquationType> equationSystem,
@@ -1221,11 +1261,11 @@ public class AcEquationSystemCreator {
                         p = new ClosedBranchSide1ActiveFlowEquationTerm(branch, bus, otherSideBus, variableSet, deriveA1, deriveR1);
                         branch.addAdditionalClosedP1(p);
                         if (branch.isDisconnectionAllowedSide2()) {
-                            openP = new OpenBranchSide2ActiveFlowEquationTerm(branch, bus, variableSet);
+                            openP = createOpenBranchSide2ActiveFlowEquationTerm(branch, bus, variableSet);
                             branch.addAdditionalOpenP1(openP);
                         }
                     } else {
-                        p = new OpenBranchSide2ActiveFlowEquationTerm(branch, bus, variableSet);
+                        p = createOpenBranchSide2ActiveFlowEquationTerm(branch, bus, variableSet);
                         branch.addAdditionalOpenP1(p);
                     }
                 } else {
@@ -1234,11 +1274,11 @@ public class AcEquationSystemCreator {
                         p = new ClosedBranchSide2ActiveFlowEquationTerm(branch, otherSideBus, bus, variableSet, deriveA1, deriveR1);
                         branch.addAdditionalClosedP2(p);
                         if (branch.isDisconnectionAllowedSide1()) {
-                            openP = new OpenBranchSide1ActiveFlowEquationTerm(branch, bus, variableSet);
+                            openP = createOpenBranchSide1ActiveFlowEquationTerm(branch, bus, variableSet);
                             branch.addAdditionalOpenP2(openP);
                         }
                     } else {
-                        p = new OpenBranchSide1ActiveFlowEquationTerm(branch, bus, variableSet);
+                        p = createOpenBranchSide1ActiveFlowEquationTerm(branch, bus, variableSet);
                         branch.addAdditionalOpenP2(p);
                     }
                 }

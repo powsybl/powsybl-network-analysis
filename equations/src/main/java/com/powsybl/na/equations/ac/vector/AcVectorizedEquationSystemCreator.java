@@ -26,6 +26,14 @@ public class AcVectorizedEquationSystemCreator extends AcEquationSystemCreator {
 
     private EquationTermArray<AcVariableType, AcEquationType> closedQ2Array;
 
+    private EquationTermArray<AcVariableType, AcEquationType> openP1Array;
+
+    private EquationTermArray<AcVariableType, AcEquationType> openP2Array;
+
+    private EquationTermArray<AcVariableType, AcEquationType> openQ1Array;
+
+    private EquationTermArray<AcVariableType, AcEquationType> openQ2Array;
+
     public AcVectorizedEquationSystemCreator(LfNetwork network) {
         this(network, new AcEquationSystemCreationParameters());
     }
@@ -54,6 +62,19 @@ public class AcVectorizedEquationSystemCreator extends AcEquationSystemCreator {
             new ClosedBranchSide2ReactiveFlowEquationTermArrayEvaluator(networkVector.getBranchVector(), networkVector.getBusVector(), equationSystem.getVariableSet()));
         qArray.addTermArray(closedQ2Array);
 
+        openP1Array = new EquationTermArray<>(ElementType.BRANCH,
+            new OpenBranchSide2ActiveFlowEquationTermArrayEvaluator(networkVector.getBranchVector(), networkVector.getBusVector(), equationSystem.getVariableSet()));
+        pArray.addTermArray(openP1Array);
+        openP2Array = new EquationTermArray<>(ElementType.BRANCH,
+            new OpenBranchSide1ActiveFlowEquationTermArrayEvaluator(networkVector.getBranchVector(), networkVector.getBusVector(), equationSystem.getVariableSet()));
+        pArray.addTermArray(openP2Array);
+        openQ1Array = new EquationTermArray<>(ElementType.BRANCH,
+            new OpenBranchSide2ReactiveFlowEquationTermArrayEvaluator(networkVector.getBranchVector(), networkVector.getBusVector(), equationSystem.getVariableSet()));
+        qArray.addTermArray(openQ1Array);
+        openQ2Array = new EquationTermArray<>(ElementType.BRANCH,
+            new OpenBranchSide1ReactiveFlowEquationTermArrayEvaluator(networkVector.getBranchVector(), networkVector.getBusVector(), equationSystem.getVariableSet()));
+        qArray.addTermArray(openQ2Array);
+
         networkVector.startListening();
 
         super.create(equationSystem);
@@ -62,6 +83,10 @@ public class AcVectorizedEquationSystemCreator extends AcEquationSystemCreator {
         closedP2Array.compress();
         closedQ1Array.compress();
         closedQ2Array.compress();
+        openP1Array.compress();
+        openP2Array.compress();
+        openQ1Array.compress();
+        openQ2Array.compress();
     }
 
     @Override
@@ -90,5 +115,29 @@ public class AcVectorizedEquationSystemCreator extends AcEquationSystemCreator {
                                                                                                            boolean deriveA1, boolean deriveR1,
                                                                                                            EquationSystem<AcVariableType, AcEquationType> equationSystem) {
         return closedQ2Array.getElement(branch.getNum());
+    }
+
+    @Override
+    protected EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide1ActiveFlowEquationTerm(LfBranch branch, LfBus bus2,
+                                                                                                   EquationSystem<AcVariableType, AcEquationType> equationSystem) {
+        return openP2Array.getElement(branch.getNum());
+    }
+
+    @Override
+    protected EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide1ReactiveFlowEquationTerm(LfBranch branch, LfBus bus2,
+                                                                                                     EquationSystem<AcVariableType, AcEquationType> equationSystem) {
+        return openQ2Array.getElement(branch.getNum());
+    }
+
+    @Override
+    protected EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide2ActiveFlowEquationTerm(LfBranch branch, LfBus bus1,
+                                                                                                   EquationSystem<AcVariableType, AcEquationType> equationSystem) {
+        return openP1Array.getElement(branch.getNum());
+    }
+
+    @Override
+    protected EquationTerm<AcVariableType, AcEquationType> createOpenBranchSide2ReactiveFlowEquationTerm(LfBranch branch, LfBus bus1,
+                                                                                                     EquationSystem<AcVariableType, AcEquationType> equationSystem) {
+        return openQ1Array.getElement(branch.getNum());
     }
 }

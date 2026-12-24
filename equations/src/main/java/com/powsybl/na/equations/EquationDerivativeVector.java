@@ -122,11 +122,19 @@ class EquationDerivativeVector {
             for (int c = 0; c < nbCells; c++) {
                 start = end;
                 end = cellStarts[c + 1];
-                double sum = 0.0;
-                for (int i = start; i < end; i++) {
-                    sum += valuesByTerm[i];
+                switch (end - start) { // Switch/Case formulation leads to a faster sum computation (usually there are only 0 to 3 terms for a cell)
+                    case 0 -> valuesByCell[c] = 0.0;
+                    case 1 -> valuesByCell[c] = valuesByTerm[start];
+                    case 2 -> valuesByCell[c] = valuesByTerm[start] + valuesByTerm[start + 1];
+                    case 3 -> valuesByCell[c] = valuesByTerm[start] + valuesByTerm[start + 1] + valuesByTerm[start + 2];
+                    default -> { // Almost never happening
+                        double sum = 0.0;
+                        for (int i = start; i < end; i++) {
+                            sum += valuesByTerm[i];
+                        }
+                        valuesByCell[c] = sum;
+                    }
                 }
-                valuesByCell[c] = sum;
             }
         }
     }

@@ -200,26 +200,128 @@ public class AcNetworkVector extends AbstractLfNetworkListener
                     double v2 = state[branchVector.v2Row[branchNum]];
                     double r1 = branchVector.r1State[branchNum];
 
-                    // p1
-                    updateP1AndDerivatives(branchNum, v1, r1, v2, sinTheta1, cosTheta1);
-
-                    // q1
-                    updateQ1AndDerivatives(branchNum, v1, r1, v2, sinTheta1, cosTheta1);
-
-                    // i1
+                    updateClosedP1AndDerivatives(branchNum, v1, r1, v2, sinTheta1, cosTheta1);
+                    updateClosedQ1AndDerivatives(branchNum, v1, r1, v2, sinTheta1, cosTheta1);
                     branchVector.i1[branchNum] = FastMath.hypot(branchVector.p1[branchNum], branchVector.q1[branchNum]) / v1;
 
-                    // p2
-                    updateP2AndDerivatives(branchNum, v1, r1, v2, sinTheta2, cosTheta2);
-
-                    // q2
-                    updateQ2AndDerivatives(branchNum, v1, r1, v2, sinTheta2, cosTheta2);
-
-                    // i2
+                    updateClosedP2AndDerivatives(branchNum, v1, r1, v2, sinTheta2, cosTheta2);
+                    updateClosedQ2AndDerivatives(branchNum, v1, r1, v2, sinTheta2, cosTheta2);
                     branchVector.i2[branchNum] = FastMath.hypot(branchVector.p2[branchNum], branchVector.q2[branchNum]) / v2;
                 }
             }
         }
+    }
+
+    /**
+     * Update all open branch power flows and their derivatives.
+     */
+    public void updateOpenBranches(double[] state) {
+        for (int branchNum = 0; branchNum < branchVector.getSize(); branchNum++) {
+            if (!branchVector.disabled[branchNum]) {
+                if (!isBranchConnectedSide1(branchNum) && isBranchConnectedSide2(branchNum)) {
+                    updateOpenSide1(branchNum, state);
+                } else if (isBranchConnectedSide1(branchNum) && !isBranchConnectedSide2(branchNum)) {
+                    updateOpenSide2(branchNum, state);
+                }
+            }
+        }
+    }
+
+    private void updateOpenSide1(int branchNum, double[] state) {
+        // Side 1 is open, bus2 is connected
+        double v2 = state[branchVector.v2Row[branchNum]];
+
+        // Calculate p2 and its derivative (stored in p2/dp2dv2 since branch is open on side 1)
+        branchVector.p2[branchNum] = OpenBranchSide1ActiveFlowEquationTerm.p2(
+            branchVector.y[branchNum],
+            branchVector.cosKsi[branchNum],
+            branchVector.sinKsi[branchNum],
+            branchVector.g1[branchNum],
+            branchVector.b1[branchNum],
+            branchVector.g2[branchNum],
+            v2);
+
+        branchVector.dp2dv2[branchNum] = OpenBranchSide1ActiveFlowEquationTerm.dp2dv2(
+            branchVector.y[branchNum],
+            branchVector.cosKsi[branchNum],
+            branchVector.sinKsi[branchNum],
+            branchVector.g1[branchNum],
+            branchVector.b1[branchNum],
+            branchVector.g2[branchNum],
+            v2);
+
+        // Calculate q2 and its derivative (stored in q2/dq2dv2 since branch is open on side 1)
+        branchVector.q2[branchNum] = OpenBranchSide1ReactiveFlowEquationTerm.q2(
+            branchVector.y[branchNum],
+            branchVector.cosKsi[branchNum],
+            branchVector.sinKsi[branchNum],
+            branchVector.g1[branchNum],
+            branchVector.b1[branchNum],
+            branchVector.b2[branchNum],
+            v2);
+
+        branchVector.dq2dv2[branchNum] = OpenBranchSide1ReactiveFlowEquationTerm.dq2dv2(
+            branchVector.y[branchNum],
+            branchVector.cosKsi[branchNum],
+            branchVector.sinKsi[branchNum],
+            branchVector.g1[branchNum],
+            branchVector.b1[branchNum],
+            branchVector.b2[branchNum],
+            v2);
+
+        // i2
+        branchVector.i2[branchNum] = FastMath.hypot(branchVector.p2[branchNum], branchVector.q2[branchNum]) / v2;
+    }
+
+    private void updateOpenSide2(int branchNum, double[] state) {
+        // Side 2 is open, bus1 is connected
+        double v1 = state[branchVector.v1Row[branchNum]];
+        double r1 = branchVector.r1[branchNum];
+
+        // Calculate p1 and its derivative (stored in p1/dp1dv1 since branch is open on side 2)
+        branchVector.p1[branchNum] = OpenBranchSide2ActiveFlowEquationTerm.p1(
+            branchVector.y[branchNum],
+            branchVector.cosKsi[branchNum],
+            branchVector.sinKsi[branchNum],
+            branchVector.g1[branchNum],
+            branchVector.g2[branchNum],
+            branchVector.b2[branchNum],
+            v1,
+            r1);
+
+        branchVector.dp1dv1[branchNum] = OpenBranchSide2ActiveFlowEquationTerm.dp1dv1(
+            branchVector.y[branchNum],
+            branchVector.cosKsi[branchNum],
+            branchVector.sinKsi[branchNum],
+            branchVector.g1[branchNum],
+            branchVector.g2[branchNum],
+            branchVector.b2[branchNum],
+            v1,
+            r1);
+
+        // Calculate q1 and its derivative (stored in q1/dq1dv1 since branch is open on side 2)
+        branchVector.q1[branchNum] = OpenBranchSide2ReactiveFlowEquationTerm.q1(
+            branchVector.y[branchNum],
+            branchVector.cosKsi[branchNum],
+            branchVector.sinKsi[branchNum],
+            branchVector.b1[branchNum],
+            branchVector.g2[branchNum],
+            branchVector.b2[branchNum],
+            v1,
+            r1);
+
+        branchVector.dq1dv1[branchNum] = OpenBranchSide2ReactiveFlowEquationTerm.dq1dv1(
+            branchVector.y[branchNum],
+            branchVector.cosKsi[branchNum],
+            branchVector.sinKsi[branchNum],
+            branchVector.b1[branchNum],
+            branchVector.g2[branchNum],
+            branchVector.b2[branchNum],
+            v1,
+            r1);
+
+        // i1
+        branchVector.i1[branchNum] = FastMath.hypot(branchVector.p1[branchNum], branchVector.q1[branchNum]) / v1;
     }
 
     public void updateNetworkState() {
@@ -228,6 +330,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
         double[] state = equationSystem.getStateVector().get();
         updateBuses(state);
         updateClosedBranches(state);
+        updateOpenBranches(state);
         stopwatch.stop();
         LOGGER.debug("AC network vector update in {} us", stopwatch.elapsed(TimeUnit.MICROSECONDS));
     }
@@ -327,7 +430,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
         updateNetworkState();
     }
 
-    private void updateP1AndDerivatives(int branchNum, double v1, double r1, double v2, double sinTheta1, double cosTheta1) {
+    private void updateClosedP1AndDerivatives(int branchNum, double v1, double r1, double v2, double sinTheta1, double cosTheta1) {
         branchVector.p1[branchNum] = ClosedBranchSide1ActiveFlowEquationTerm.p1(
             branchVector.y[branchNum],
             branchVector.sinKsi[branchNum],
@@ -383,7 +486,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
             sinTheta1);
     }
 
-    private void updateQ1AndDerivatives(int branchNum, double v1, double r1, double v2, double sinTheta1, double cosTheta1) {
+    private void updateClosedQ1AndDerivatives(int branchNum, double v1, double r1, double v2, double sinTheta1, double cosTheta1) {
         branchVector.q1[branchNum] = ClosedBranchSide1ReactiveFlowEquationTerm.q1(
             branchVector.y[branchNum],
             branchVector.cosKsi[branchNum],
@@ -438,7 +541,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
             cosTheta1);
     }
 
-    private void updateP2AndDerivatives(int branchNum, double v1, double r1, double v2, double sinTheta2, double cosTheta2) {
+    private void updateClosedP2AndDerivatives(int branchNum, double v1, double r1, double v2, double sinTheta2, double cosTheta2) {
         branchVector.p2[branchNum] = ClosedBranchSide2ActiveFlowEquationTerm.p2(
             branchVector.y[branchNum],
             branchVector.sinKsi[branchNum],
@@ -491,7 +594,7 @@ public class AcNetworkVector extends AbstractLfNetworkListener
             sinTheta2);
     }
 
-    private void updateQ2AndDerivatives(int branchNum, double v1, double r1, double v2, double sinTheta2, double cosTheta2) {
+    private void updateClosedQ2AndDerivatives(int branchNum, double v1, double r1, double v2, double sinTheta2, double cosTheta2) {
         branchVector.q2[branchNum] = ClosedBranchSide2ReactiveFlowEquationTerm.q2(
             branchVector.y[branchNum],
             branchVector.cosKsi[branchNum],
