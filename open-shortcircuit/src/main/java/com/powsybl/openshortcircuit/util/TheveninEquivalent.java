@@ -1,0 +1,134 @@
+/**
+ * Copyright (c) 2022, Jean-Baptiste Heyberger & Geoffroy Jamgotchian
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ * SPDX-License-Identifier: MPL-2.0
+ */
+package com.powsybl.openshortcircuit.util;
+
+import com.powsybl.iidm.network.Branch;
+import com.powsybl.iidm.network.Bus;
+import com.powsybl.iidm.network.Network;
+import com.powsybl.iidm.network.ThreeWindingsTransformer;
+import com.powsybl.na.network.LfNetwork;
+import com.powsybl.na.network.impl.LfNetworkLoaderImpl;
+import com.powsybl.openshortcircuit.OpenShortCircuitParameters;
+import com.powsybl.openshortcircuit.util.extensions.ShortCircuitExtensions;
+import com.powsybl.shortcircuit.ShortCircuitParameters;
+import org.apache.commons.math3.complex.Complex;
+import org.apache.commons.math3.util.Pair;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static com.powsybl.openshortcircuit.util.ShortCircuitHelper.*;
+
+/**
+ * @author Jean-Baptiste Heyberger <jbheyberger at gmail.com>
+ */
+public class TheveninEquivalent {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(TheveninEquivalent.class);
+
+    private final ImpedanceLinearResolution impedanceLinearResolution;
+
+    public TheveninEquivalent(Network network, List<CalculationLocation> calculationLocations, ShortCircuitParameters shortCircuitParameters) {
+        OpenShortCircuitParameters openScParameters = getOrDefaultOpenScParameters(shortCircuitParameters);
+        LfNetwork lfNetwork = LfNetwork.load(network, new LfNetworkLoaderImpl(), createNetworkParameters(openScParameters)).getFirst();
+        ShortCircuitExtensions.add(network, lfNetwork);
+        List<Complex> initialVoltages = fillInitialVoltages(lfNetwork, shortCircuitParameters);
+        List<CalculationLocation> locationList = checkCalculationLocations(network, calculationLocations);
+        impedanceLinearResolution = new ImpedanceLinearResolution(network, lfNetwork, locationList, initialVoltages, AdmittanceType.ADM_THEVENIN, shortCircuitParameters);
+    }
+
+    public ImpedanceLinearResolution getImpedanceLinearResolution() {
+        return impedanceLinearResolution;
+    }
+
+    public void run() {
+        impedanceLinearResolution.run();
+    }
+
+    private static Pair<String, Integer> buildFaultBranchFromBusId(String busId, Network network) {
+        Bus bus = network.getBusBreakerView().getBus(busId);
+        String branchId = "";
+        int branchSide = 0;
+        boolean isFound = false;
+        for (Branch<?> branch : network.getBranches()) {
+            Bus bus1 = branch.getTerminal1().getBusBreakerView().getBus();
+            Bus bus2 = branch.getTerminal2().getBusBreakerView().getBus();
+            if (bus == bus1) {
+                branchId = branch.getId();
+                branchSide = 1;
+                isFound = true;
+                break;
+            } else if (bus == bus2) {
+                branchId = branch.getId();
+                branchSide = 2;
+                isFound = true;
+                break;
+            }
+        }
+
+        if (!isFound) {
+            LOGGER.warn(" input CC Bus {} could not be associated with a bipole", busId);
+        }
+
+        return new Pair<>(branchId, branchSide);
+    }
+
+    private static Pair<String, Integer> buildFaultT3WbranchFromBusId(String busId, Network tmpNetwork) {
+        Bus bus = tmpNetwork.getBusBreakerView().getBus(busId);
+        String branchId = "";
+        int legNum = 0;
+        boolean isFound = false;
+        for (ThreeWindingsTransformer t3w : tmpNetwork.getThreeWindingsTransformers()) {
+            Bus bus1 = t3w.getLeg1().getTerminal().getBusBreakerView().getBus();
+            Bus bus2 = t3w.getLeg2().getTerminal().getBusBreakerView().getBus();
+            Bus bus3 = t3w.getLeg3().getTerminal().getBusBreakerView().getBus();
+
+            if (bus == bus1) {
+                branchId = t3w.getId();
+                legNum = 1;
+                isFound = true;
+                break;
+            } else if (bus == bus2) {
+                branchId = t3w.getId();
+                legNum = 2;
+                isFound = true;
+                break;
+            } else if (bus == bus3) {
+                branchId = t3w.getId();
+                legNum = 3;
+                isFound = true;
+                break;
+            }
+        }
+
+        if (!isFound) {
+            LOGGER.warn(" input CC Bus {} could not be associated with a tripole", busId);
+        }
+
+        return new Pair<>(branchId, legNum);
+    }
+
+    private List<CalculationLocation> checkCalculationLocations(Network network, List<CalculationLocation> calculationLocations) {
+        List<CalculationLocation> locations = new ArrayList<>();
+        for (CalculationLocation calculationLocation : calculationLocations) {
+            String busName = calculationLocation.getBusLocation();
+            Pair<String, Integer> branchFaultInfo = buildFaultBranchFromBusId(busName, network);
+
+            if (branchFaultInfo.getKey().isEmpty()) {
+                // Bus not found in branches, try three windings transformers
+                branchFaultInfo = buildFaultT3WbranchFromBusId(busName, network);
+            }
+
+            calculationLocation.setIidmBusInfo(branchFaultInfo);
+            locations.add(calculationLocation);
+        }
+        return locations;
+    }
+}

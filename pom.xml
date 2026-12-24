@@ -70,6 +70,9 @@
         <module>test</module>
         <module>open-loadflow</module>
         <module>open-reduction</module>
+        <module>shortcircuit-extensions</module>
+        <module>shortcircuit-cgmes</module>
+        <module>open-shortcircuit</module>
         <module>distribution-na</module>
     </modules>
 
@@ -142,6 +145,16 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
+                <artifactId>powsybl-na-shortcircuit-cgmes</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>powsybl-na-shortcircuit-extensions</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
                 <artifactId>powsybl-na-test</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -153,6 +166,11 @@
             <dependency>
                 <groupId>${project.groupId}</groupId>
                 <artifactId>powsybl-open-reduction</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>powsybl-open-shortcircuit</artifactId>
                 <version>${project.version}</version>
             </dependency>
 
