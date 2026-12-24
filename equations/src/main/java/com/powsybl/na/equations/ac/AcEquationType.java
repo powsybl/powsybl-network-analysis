@@ -43,7 +43,11 @@ public enum AcEquationType implements Quantity {
     AC_CONV_TARGET_P_REF("bus_target_p_ref", ElementType.CONVERTER), // AC active power control
     ACDC_CONV_DC_DROOP("acdc_conv_dc_droop", ElementType.CONVERTER), // AC active power droop control (U_dc = refVdc + k*(P - refP))
     AC_CONV_TARGET_Q_REF("bus_target_q_ref", ElementType.CONVERTER), // AC reactive power control
-    DC_BUS_TARGET_V_REF("dc_bus_target_v_ref", ElementType.CONVERTER); // DC magnitude control
+    DC_BUS_TARGET_V_REF("dc_bus_target_v_ref", ElementType.CONVERTER), // DC magnitude control
+    BUS_TOTAL_Q_ZERO("q_total_zero", ElementType.BUS), // generator voltage control total reactive power set to zero, when none of the controller buses is controlling voltage
+    BUS_COMMON_RHO_ZERO("\u03C1_common_zero", ElementType.BUS), // transformer voltage control common ratio set to zero, when none of the controller branches is controlling voltage
+    BRANCH_TOTAL_Q_ZERO("branch_q_total_zero", ElementType.BRANCH), // generator reactive power control total reactive power set to zero, when no controller bus is controlling reactive power
+    BUS_COMMON_SHUNT_B_ZERO("b_common_zero", ElementType.BUS); // shunt voltage control common susceptance set to zero, when none of the controller shunts is controlling voltage
 
     private final String symbol;
 
