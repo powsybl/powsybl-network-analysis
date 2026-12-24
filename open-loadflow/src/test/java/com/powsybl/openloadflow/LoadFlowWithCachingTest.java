@@ -242,7 +242,7 @@ class LoadFlowWithCachingTest {
         result = loadFlowRunner.run(network, parameters);
         assertEquals(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
         assertEquals(1, result.getComponentResults().get(0).getIterationCount());
-        assertReactivePowerEquals(159.741, g1.getTerminal()); // Change not taken into accound because voltage regulated
+        assertReactivePowerEquals(189.722, g1.getTerminal()); // localTargetQ not taken into account because voltage regulated
         assertReactivePowerEquals(-310.0, g2.getTerminal());
         assertReactivePowerEquals(-140.0, g3.getTerminal());
         assertReactivePowerEquals(-140.0, g4.getTerminal());
