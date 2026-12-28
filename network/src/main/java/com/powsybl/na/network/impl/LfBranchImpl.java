@@ -31,14 +31,25 @@ public class LfBranchImpl extends AbstractImpedantLfBranch {
 
     private final Ref<Branch<?>> branchRef;
 
+    // constant attributes of the IIDM branch, stored here because getting them for each branch result is slow
+    private final String id;
+    private final double nominalV1;
+    private final double nominalV2;
+
     protected LfBranchImpl(LfNetwork network, LfBus bus1, LfBus bus2, PiModel piModel, Branch<?> branch, LfNetworkParameters parameters) {
         super(network, bus1, bus2, piModel, parameters);
         this.branchRef = Ref.create(branch, parameters.isCacheEnabled());
+        this.id = branch.getId();
+        this.nominalV1 = branch.getTerminal1().getVoltageLevel().getNominalV();
+        this.nominalV2 = branch.getTerminal2().getVoltageLevel().getNominalV();
     }
 
     private LfBranchImpl(LfBranchImpl other, LfNetwork network, LfBus bus1, LfBus bus2) {
         super(other, network, bus1, bus2);
         this.branchRef = other.branchRef;
+        this.id = other.id;
+        this.nominalV1 = other.nominalV1;
+        this.nominalV2 = other.nominalV2;
     }
 
     @Override
@@ -210,7 +221,7 @@ public class LfBranchImpl extends AbstractImpedantLfBranch {
 
     @Override
     public String getId() {
-        return getBranch().getId();
+        return id;
     }
 
     @Override
@@ -237,15 +248,11 @@ public class LfBranchImpl extends AbstractImpedantLfBranch {
     @Override
     public List<BranchResult> createBranchResult(double preContingencyBranchP1, double preContingencyBranchOfContingencyP1,
                                                  boolean createExtension, NetworkStateBranchFlows branchFlows) {
-        var branch = getBranch();
-        double currentScale1 = PerUnit.ib(branch.getTerminal1().getVoltageLevel().getNominalV());
-        double currentScale2 = PerUnit.ib(branch.getTerminal2().getVoltageLevel().getNominalV());
-
-        var branchResult = buildBranchResult(branchFlows, currentScale1, currentScale2, preContingencyBranchP1, preContingencyBranchOfContingencyP1);
+        var branchResult = buildBranchResult(branchFlows, PerUnit.ib(nominalV1), PerUnit.ib(nominalV2), preContingencyBranchP1, preContingencyBranchOfContingencyP1);
         if (createExtension) {
             branchResult.addExtension(OlfBranchResult.class, new OlfBranchResult(piModel.getR1(), piModel.getContinuousR1(),
-                    getV1() * branch.getTerminal1().getVoltageLevel().getNominalV(),
-                    getV2() * branch.getTerminal2().getVoltageLevel().getNominalV(),
+                    getV1() * nominalV1,
+                    getV2() * nominalV2,
                     Math.toDegrees(getAngle1()),
                     Math.toDegrees(getAngle2())));
         }

@@ -47,16 +47,9 @@ public abstract class AbstractNetworkResult {
                               Consumer<LfBus> busConsumer, Consumer<String> threeWindingsTransformerResultsConsumer) {
         Objects.requireNonNull(monitor);
         if (!monitor.getBranchIds().isEmpty()) {
-            network.getBranches().stream()
+            getMonitoredBranches(monitor).stream()
                     .filter(lfBranch -> !isBranchDisabled.test(lfBranch))
-                    .forEach(lfBranch -> {
-                        for (String originalId : lfBranch.getOriginalIds()) {
-                            if (monitor.getBranchIds().contains(originalId)) {
-                                branchConsumer.accept(lfBranch);
-                                break; // only generate result at first original ID match
-                            }
-                        }
-                    });
+                    .forEach(branchConsumer);
         }
 
         if (!monitor.getVoltageLevelIds().isEmpty()) {
@@ -71,6 +64,15 @@ public abstract class AbstractNetworkResult {
                     .filter(id -> network.getBusById(LfStarBus.getId(id)) != null && !network.getBusById(LfStarBus.getId(id)).isDisabled())
                     .forEach(threeWindingsTransformerResultsConsumer);
         }
+    }
+
+    /**
+     * Get the branches of the network monitored by the given monitor, disabled or not.
+     */
+    protected List<LfBranch> getMonitoredBranches(StateMonitor monitor) {
+        return network.getBranches().stream()
+                .filter(lfBranch -> lfBranch.getOriginalIds().stream().anyMatch(monitor.getBranchIds()::contains))
+                .toList();
     }
 
     public abstract List<BusResult> getBusResults();

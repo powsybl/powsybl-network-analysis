@@ -50,6 +50,11 @@ public class PostContingencyNetworkResult extends AbstractNetworkResult {
         this.modifiedMonitoredElementsParameters = modifiedMonitoredElementsParameters;
     }
 
+    @Override
+    protected List<LfBranch> getMonitoredBranches(StateMonitor monitor) {
+        return preContingencyNetworkResult.getMonitoredBranches(monitor);
+    }
+
     protected void clear() {
         busResults.clear();
         branchResults.clear();
@@ -146,9 +151,8 @@ public class PostContingencyNetworkResult extends AbstractNetworkResult {
     @Override
     protected void storeInitialPhaseTapChangerInfo() {
         var preContingencyChangedTaps = preContingencyNetworkResult.getChangedPhaseTapChangers();
-        phaseTapChangerInfos = network.getBranches().stream()
+        phaseTapChangerInfos = preContingencyNetworkResult.getPhaseShifters().stream()
                 .filter(b -> !b.isDisabled())
-                .filter(LfBranch::hasPhaseControllerCapability)
                 .collect(Collectors.toMap(
                         Function.identity(),
                         b -> {

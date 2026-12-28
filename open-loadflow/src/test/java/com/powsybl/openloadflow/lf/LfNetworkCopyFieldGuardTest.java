@@ -73,10 +73,10 @@ class LfNetworkCopyFieldGuardTest {
         expected.put(LfAsymBus.class, Set.of("bus", "totalDeltaPa", "totalDeltaQa", "totalDeltaPb", "totalDeltaQb", "totalDeltaPc", "totalDeltaQc", "vz", "angleZ", "vn",
                 "angleN", "bzEquiv", "gzEquiv", "bnEquiv", "gnEquiv", "ixZ", "iyZ", "ixN", "iyN"));
         expected.put(LfBatteryImpl.class, Set.of("batteryRef", "initialParticipating", "participating", "droop", "participationFactor", "maxTargetP", "minTargetP"));
-        expected.put(LfBoundaryLineBranch.class, Set.of("boundaryLineRef"));
+        expected.put(LfBoundaryLineBranch.class, Set.of("boundaryLineRef", "id", "nominalV"));
         expected.put(LfBoundaryLineBus.class, Set.of("boundaryLineRef", "nominalV"));
         expected.put(LfBoundaryLineGenerator.class, Set.of("boundaryLineRef"));
-        expected.put(LfBranchImpl.class, Set.of("branchRef"));
+        expected.put(LfBranchImpl.class, Set.of("branchRef", "id", "nominalV1", "nominalV2"));
         expected.put(LfBusImpl.class, Set.of("busRef", "nominalV", "lowVoltageLimit", "highVoltageLimit", "participating", "breakers", "country", "bbsIds", "fictitiousInjectionTargetP",
                 "fictitiousInjectionTargetQ", "violationLocation"));
         expected.put(LfDcBusImpl.class, Set.of("dcBusRef", "isGrounded"));
@@ -87,7 +87,7 @@ class LfNetworkCopyFieldGuardTest {
                 "forceVoltageControl", "maxTargetP", "minTargetP"));
         expected.put(LfHvdcImpl.AcEmulationControl.class, Set.of("hvdc", "droop", "p0", "pMaxFromCS1toCS2", "pMaxFromCS2toCS1", "acEmulationStatus", "computedAcEmulationP1", "computedAcEmulationP2"));
         expected.put(LfHvdcImpl.class, Set.of("id", "bus1", "bus2", "p1", "p2", "r", "nominalV", "converterStation1", "converterStation2", "acEmulation", "acEmulationControl"));
-        expected.put(LfLegBranch.class, Set.of("twtRef", "legRef"));
+        expected.put(LfLegBranch.class, Set.of("twtRef", "legRef", "id", "nominalV"));
         expected.put(LfLoadImpl.class, Set.of("bus", "loadModel", "loadsRefs", "lccCsRefs", "targetQ", "ensurePowerFactorConstantByLoad", "loadsAbsVariableTargetP",
                 "absVariableTargetP", "distributedOnConformLoad", "loadsDisablingStatus", "p", "q"));
         expected.put(LfNetwork.class, Set.of("numCC", "synchronousNetworks", "slackBusSelector", "referenceBusSelector", "maxSlackBusCount", "busesById", "busesByIndex",
@@ -109,7 +109,7 @@ class LfNetworkCopyFieldGuardTest {
         expected.put(LfSwitch.class, Set.of("switchRef"));
         expected.put(LfSynchronousNetworkImpl.class, Set.of("lfNetwork", "numSC", "slackBusSelector", "referenceBusSelector", "maxSlackBusCount", "referenceBus", "slackBuses",
                 "excludedSlackBuses", "referenceGenerator"));
-        expected.put(LfTieLineBranch.class, Set.of("boundaryLine1Ref", "boundaryLine2Ref", "id"));
+        expected.put(LfTieLineBranch.class, Set.of("boundaryLine1Ref", "boundaryLine2Ref", "id", "half1Id", "half2Id", "nominalV1", "nominalV2"));
         expected.put(LfVscConverterStationImpl.class, Set.of("stationRef", "lossFactor", "hvdc", "hvdcDanglingInIidm"));
         expected.put(LfVoltageSourceConverterImpl.class, Set.of("converterRef", "isVoltageRegulatorOn", "targetQ", "targetVac", "droopBands"));
         expected.put(PiModelArray.class, Set.of("models", "lowTapPosition", "tapPositionIndex", "a1", "r1", "continuousR1", "branch", "minR1", "maxR1"));

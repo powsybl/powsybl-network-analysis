@@ -31,13 +31,22 @@ public class LfTieLineBranch extends AbstractImpedantLfBranch {
 
     private final Ref<BoundaryLine> boundaryLine2Ref;
 
+    // constant attributes of the IIDM tie line, stored here because getting them for each branch result is slow
     private final String id;
+    private final String half1Id;
+    private final String half2Id;
+    private final double nominalV1;
+    private final double nominalV2;
 
     protected LfTieLineBranch(LfNetwork network, LfBus bus1, LfBus bus2, PiModel piModel, TieLine tieLine, LfNetworkParameters parameters) {
         super(network, bus1, bus2, piModel, parameters);
         this.boundaryLine1Ref = Ref.create(tieLine.getBoundaryLine1(), parameters.isCacheEnabled());
         this.boundaryLine2Ref = Ref.create(tieLine.getBoundaryLine2(), parameters.isCacheEnabled());
         this.id = tieLine.getId();
+        this.half1Id = tieLine.getBoundaryLine1().getId();
+        this.half2Id = tieLine.getBoundaryLine2().getId();
+        this.nominalV1 = tieLine.getBoundaryLine1().getTerminal().getVoltageLevel().getNominalV();
+        this.nominalV2 = tieLine.getBoundaryLine2().getTerminal().getVoltageLevel().getNominalV();
     }
 
     private LfTieLineBranch(LfTieLineBranch other, LfNetwork network, LfBus bus1, LfBus bus2) {
@@ -45,6 +54,10 @@ public class LfTieLineBranch extends AbstractImpedantLfBranch {
         this.boundaryLine1Ref = other.boundaryLine1Ref;
         this.boundaryLine2Ref = other.boundaryLine2Ref;
         this.id = other.id;
+        this.half1Id = other.half1Id;
+        this.half2Id = other.half2Id;
+        this.nominalV1 = other.nominalV1;
+        this.nominalV2 = other.nominalV2;
     }
 
     @Override
@@ -79,7 +92,7 @@ public class LfTieLineBranch extends AbstractImpedantLfBranch {
 
     @Override
     public List<String> getOriginalIds() {
-        return List.of(id, boundaryLine1Ref.get().getId(), boundaryLine2Ref.get().getId());
+        return List.of(id, half1Id, half2Id);
     }
 
     @Override
@@ -98,15 +111,10 @@ public class LfTieLineBranch extends AbstractImpedantLfBranch {
     @Override
     public List<BranchResult> createBranchResult(double preContingencyBranchP1, double preContingencyBranchOfContingencyP1,
                                                  boolean createExtension, NetworkStateBranchFlows branchFlows) {
-        double nominalV1 = getHalf1().getTerminal().getVoltageLevel().getNominalV();
-        double nominalV2 = getHalf2().getTerminal().getVoltageLevel().getNominalV();
-        double currentScale1 = PerUnit.ib(nominalV1);
-        double currentScale2 = PerUnit.ib(nominalV2);
+        var branchResult = buildBranchResult(branchFlows, PerUnit.ib(nominalV1), PerUnit.ib(nominalV2), preContingencyBranchP1, preContingencyBranchOfContingencyP1);
 
-        var branchResult = buildBranchResult(branchFlows, currentScale1, currentScale2, preContingencyBranchP1, preContingencyBranchOfContingencyP1);
-
-        var half1Result = new BranchResult(getHalf1().getId(), branchResult.getP1(), branchResult.getQ1(), branchResult.getI1(), Double.NaN, Double.NaN, Double.NaN, branchResult.getFlowTransfer());
-        var half2Result = new BranchResult(getHalf2().getId(), branchResult.getP2(), branchResult.getQ2(), branchResult.getI2(), Double.NaN, Double.NaN, Double.NaN, branchResult.getFlowTransfer());
+        var half1Result = new BranchResult(half1Id, branchResult.getP1(), branchResult.getQ1(), branchResult.getI1(), Double.NaN, Double.NaN, Double.NaN, branchResult.getFlowTransfer());
+        var half2Result = new BranchResult(half2Id, branchResult.getP2(), branchResult.getQ2(), branchResult.getI2(), Double.NaN, Double.NaN, Double.NaN, branchResult.getFlowTransfer());
         if (createExtension) {
             branchResult.addExtension(OlfBranchResult.class, new OlfBranchResult(piModel.getR1(), piModel.getContinuousR1(),
                     getV1() * nominalV1, getV2() * nominalV2, Math.toDegrees(getAngle1()), Math.toDegrees(getAngle2())));
