@@ -17,3 +17,5 @@ jobs:
     steps:
       - name: Setup [JDK, Maven build]
         uses: powsybl/github-ci/powsybl-fork-build@e6f51f02aab4255ca2714397952c4fe5affe1ea7 # v1.0.0
+        with:
+          distribution_module: 'distribution-na'
