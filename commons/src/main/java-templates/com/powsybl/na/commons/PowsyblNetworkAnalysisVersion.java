@@ -14,9 +14,9 @@ import com.powsybl.tools.*;
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 @AutoService(Version.class)
-public class PowsyblOpenLoadFlowVersion extends AbstractVersion {
+public class PowsyblNetworkAnalysisVersion extends AbstractVersion {
 
-    public PowsyblOpenLoadFlowVersion() {
-        super("powsybl-open-loadflow", "${project.version}", "${buildNumber}", "${scmBranch}", Long.parseLong("${timestamp}"));
+    public PowsyblNetworkAnalysisVersion() {
+        super("powsybl-network-analysis", "${project.version}", "${buildNumber}", "${scmBranch}", Long.parseLong("${timestamp}"));
     }
 }

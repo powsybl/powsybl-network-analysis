@@ -13,7 +13,7 @@ import com.powsybl.iidm.network.test.EurostagTutorialExample1Factory;
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.loadflow.LoadFlowProvider;
 import com.powsybl.math.matrix.DenseMatrixFactory;
-import com.powsybl.na.commons.PowsyblOpenLoadFlowVersion;
+import com.powsybl.na.commons.PowsyblNetworkAnalysisVersion;
 import com.powsybl.na.graph.dtree.DTreeGraphConnectivityFactory;
 import com.powsybl.na.network.*;
 import com.powsybl.na.network.util.PreviousValueVoltageInitializer;
@@ -55,7 +55,7 @@ class OpenLoadFlowProviderTest {
     void test() {
         LoadFlowProvider loadFlowProvider = new OpenLoadFlowProvider(commonTestConfig.matrixFactory());
         assertEquals(ProviderConstants.NAME, loadFlowProvider.getName());
-        assertEquals(new PowsyblOpenLoadFlowVersion().getMavenProjectVersion(), loadFlowProvider.getVersion());
+        assertEquals(new PowsyblNetworkAnalysisVersion().getMavenProjectVersion(), loadFlowProvider.getVersion());
     }
 
     @Test

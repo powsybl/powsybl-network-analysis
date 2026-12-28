@@ -8,7 +8,7 @@
 package com.powsybl.openloadflow.sensi;
 
 import com.powsybl.loadflow.LoadFlowParameters;
-import com.powsybl.na.commons.PowsyblOpenLoadFlowVersion;
+import com.powsybl.na.commons.PowsyblNetworkAnalysisVersion;
 import com.powsybl.na.test.CommonTestConfig;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.util.ProviderConstants;
@@ -37,7 +37,7 @@ class OpenSensitivityAnalysisProviderTest extends AbstractSensitivityAnalysisTes
     void testGeneralInfos() {
         OpenSensitivityAnalysisProvider provider = new OpenSensitivityAnalysisProvider(commonTestConfig.matrixFactory());
         assertEquals(ProviderConstants.NAME, provider.getName());
-        assertEquals(new PowsyblOpenLoadFlowVersion().getMavenProjectVersion(), provider.getVersion());
+        assertEquals(new PowsyblNetworkAnalysisVersion().getMavenProjectVersion(), provider.getVersion());
         assertEquals(ProviderConstants.NAME, provider.getLoadFlowProviderName().orElseThrow());
     }
 

@@ -16,7 +16,7 @@ import com.powsybl.iidm.network.Network;
 import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.math.matrix.SparseMatrixFactory;
-import com.powsybl.na.commons.PowsyblOpenLoadFlowVersion;
+import com.powsybl.na.commons.PowsyblNetworkAnalysisVersion;
 import com.powsybl.na.graph.GraphConnectivityFactory;
 import com.powsybl.na.graph.dtree.DTreeGraphConnectivityFactory;
 import com.powsybl.na.network.LfBranch;
@@ -67,7 +67,7 @@ public class OpenSecurityAnalysisProvider implements SecurityAnalysisProvider {
         Objects.requireNonNull(contingenciesProvider);
         Objects.requireNonNull(runParameters);
 
-        LOGGER.info("Version: {}", new PowsyblOpenLoadFlowVersion());
+        LOGGER.info("Version: {}", new PowsyblNetworkAnalysisVersion());
 
         LoadFlowParameters loadFlowParameters = runParameters.getSecurityAnalysisParameters().getLoadFlowParameters();
         OpenLoadFlowParameters loadFlowParametersExt = OpenLoadFlowParameters.get(loadFlowParameters);
@@ -103,7 +103,7 @@ public class OpenSecurityAnalysisProvider implements SecurityAnalysisProvider {
 
     @Override
     public String getVersion() {
-        return new PowsyblOpenLoadFlowVersion().getMavenProjectVersion();
+        return new PowsyblNetworkAnalysisVersion().getMavenProjectVersion();
     }
 
     @Override
