@@ -28,3 +28,4 @@ jobs:
         with:
           sonar_token: ${{ secrets.SONAR_TOKEN }}
           sonar_projectKey: 'com.powsybl:powsybl-network-analysis'
+          distribution_module: 'distribution-na'
