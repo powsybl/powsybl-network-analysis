@@ -21,7 +21,6 @@ import com.powsybl.na.network.LimitScalingManager;
 import com.powsybl.na.network.util.NetworkStateBranchFlows;
 import com.powsybl.security.*;
 import com.powsybl.security.limitscaling.LimitScaling;
-import org.apache.commons.lang3.function.TriFunction;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.util.*;
@@ -43,6 +42,11 @@ public class LimitViolationManager {
 
     private final Map<Pair<Object, String>, LimitViolation> violations = new LinkedHashMap<>(); // All limit violations indexed by network element and OperationalLimitsGroup (if it exists)
 
+    private List<BranchSideLimits> branchLimits;
+
+    /**
+     * @param reference the violations before contingency, detected on the same network
+     */
     public LimitViolationManager(LimitViolationManager reference, List<LimitScaling> limitScalings,
                                  SecurityAnalysisParameters.IncreasedViolationsParameters parameters) {
         this.reference = reference;
@@ -80,7 +84,11 @@ public class LimitViolationManager {
         Objects.requireNonNull(branchFlows);
 
         // Detect violation limits on branches
-        network.getBranches().stream().filter(b -> !isBranchDisabled.test(b)).forEach(b -> detectBranchViolations(b, branchFlows));
+        for (BranchSideLimits limits : getBranchLimits(network)) {
+            if (!isBranchDisabled.test(limits.branch)) {
+                detectBranchViolations(limits, branchFlows);
+            }
+        }
 
         // Detect violation limits on buses
         network.getBuses().stream().filter(b -> !b.isDisabled()).forEach(this::detectBusViolations);
@@ -118,130 +126,110 @@ public class LimitViolationManager {
         addLimitViolation(limitViolation, Pair.of(voltageAngleLimit.getId(), limitViolation.getOperationalLimitsGroupId()));
     }
 
-    private void detectBranchCurrentViolations(LfBranch branch, LfBus bus, double i, LfBranch.LfLimitsGroup limitsGroup, TwoSides side) {
-        List<LfBranch.LfLimit> limits = limitsGroup.getSortedLimits();
-        String operationalLimitsGroupId = limitsGroup.getOperationalLimitsGroupId();
-        for (LfBranch.LfLimit limit : limits) {
-            if (i > limit.getScaledValue()) {
-                addBranchLimitViolation(createLimitViolation(branch, operationalLimitsGroupId, limit, LimitViolationType.CURRENT, PerUnit.ib(bus.getNominalV()), i, side));
-                break;
-            }
+    /**
+     * The limits of a given type at one side of a branch.
+     * @param lowestValue the lowest limit of all the groups: most of the time it is enough to know that there is no violation,
+     *                    without going through the limits, which is slow
+     */
+    private record BranchSideLimits(LfBranch branch, TwoSides side, LimitType type, List<LfBranch.LfLimitsGroup> groups, double lowestValue) {
+
+        private static BranchSideLimits create(LfBranch branch, TwoSides side, LimitType type, LimitScalingManager limitScalingManager) {
+            List<LfBranch.LfLimitsGroup> groups = side == TwoSides.ONE ? branch.getLimits1(type, limitScalingManager)
+                                                                       : branch.getLimits2(type, limitScalingManager);
+            double lowestValue = groups.stream()
+                    .flatMap(group -> group.getSortedLimits().stream())
+                    .mapToDouble(LfBranch.LfLimit::getScaledValue)
+                    .filter(value -> !Double.isNaN(value))
+                    .min().orElse(Double.NaN);
+            return new BranchSideLimits(branch, side, type, groups, lowestValue);
+        }
+
+        private LfBus getBus() {
+            return side == TwoSides.ONE ? branch.getBus1() : branch.getBus2();
         }
     }
 
-    private void detectBranchActivePowerViolations(LfBranch branch, double p, LfBranch.LfLimitsGroup limitsGroup, TwoSides side) {
-        List<LfBranch.LfLimit> limits = limitsGroup.getSortedLimits();
-        String operationalLimitsGroupId = limitsGroup.getOperationalLimitsGroupId();
-        for (LfBranch.LfLimit limit : limits) {
-            if (Math.abs(p) > limit.getScaledValue()) {
-                addBranchLimitViolation(createLimitViolation(branch, operationalLimitsGroupId, limit, LimitViolationType.ACTIVE_POWER, PerUnit.SB, p, side));
-                break;
-            }
+    /**
+     * Get the limits of all the branches. As it is slow compared to checking them, it is only done once per network, by the
+     * reference if any.
+     */
+    private List<BranchSideLimits> getBranchLimits(LfNetwork network) {
+        if (reference != null) {
+            return reference.getBranchLimits(network);
         }
-    }
-
-    private void detectBranchApparentPowerViolations(LfBranch branch, double s, LfBranch.LfLimitsGroup limitsGroup, TwoSides side) {
-        List<LfBranch.LfLimit> limits = limitsGroup.getSortedLimits();
-        String operationalLimitsGroupId = limitsGroup.getOperationalLimitsGroupId();
-        //Apparent power is not relevant for fictitious branches and may be NaN
-        if (!Double.isNaN(s)) {
-            for (LfBranch.LfLimit limit : limits) {
-                if (s > limit.getScaledValue()) {
-                    addBranchLimitViolation(createLimitViolation(branch, operationalLimitsGroupId, limit, LimitViolationType.APPARENT_POWER, PerUnit.SB, s, side));
-                    break;
+        if (branchLimits == null) {
+            branchLimits = new ArrayList<>();
+            for (LfBranch branch : network.getBranches()) {
+                if (branch.getBus1() != null) {
+                    addBranchLimits(branch, TwoSides.ONE);
+                }
+                if (branch.getBus2() != null) {
+                    addBranchLimits(branch, TwoSides.TWO);
                 }
             }
         }
+        return branchLimits;
     }
 
-    private record BranchSideLimits(List<LfBranch.LfLimitsGroup> current, List<LfBranch.LfLimitsGroup> activePower,
-                                    List<LfBranch.LfLimitsGroup> apparentPower) {
-
-        private static final BranchSideLimits EMPTY = new BranchSideLimits(List.of(), List.of(), List.of());
-
-        private boolean isEmpty() {
-            return current.isEmpty() && activePower.isEmpty() && apparentPower.isEmpty();
-        }
-    }
-
-    private BranchSideLimits getBranchSideLimits(LfBranch branch, LfBus bus,
-                                                 TriFunction<LfBranch, LimitType, LimitScalingManager, List<LfBranch.LfLimitsGroup>> limitsGetter) {
-        if (bus == null) {
-            return BranchSideLimits.EMPTY;
-        }
-        return new BranchSideLimits(limitsGetter.apply(branch, LimitType.CURRENT, limitScalingManager),
-                                    limitsGetter.apply(branch, LimitType.ACTIVE_POWER, limitScalingManager),
-                                    limitsGetter.apply(branch, LimitType.APPARENT_POWER, limitScalingManager));
-    }
-
-    /**
-     * Flows are given as {@link Evaluable} rather than values so that only the limited quantities are evaluated: most
-     * branches only have current limits, and AC active/reactive power evaluation adds a small performance cost.
-     */
-    private void detectBranchSideViolations(LfBranch branch, LfBus bus, BranchSideLimits limits, Evaluable i, Evaluable p, Evaluable q, TwoSides side) {
-        if (!limits.current().isEmpty()) {
-            double iValue = i.eval();
-            for (LfBranch.LfLimitsGroup limitsGroup : limits.current()) {
-                detectBranchCurrentViolations(branch, bus, iValue, limitsGroup, side);
-            }
-        }
-        if (!limits.activePower().isEmpty()) {
-            double pValue = p.eval();
-            for (LfBranch.LfLimitsGroup limitsGroup : limits.activePower()) {
-                detectBranchActivePowerViolations(branch, pValue, limitsGroup, side);
-            }
-        }
-        if (!limits.apparentPower().isEmpty()) {
-            double s = Math.hypot(p.eval(), q.eval());
-            for (LfBranch.LfLimitsGroup limitsGroup : limits.apparentPower()) {
-                detectBranchApparentPowerViolations(branch, s, limitsGroup, side);
+    private void addBranchLimits(LfBranch branch, TwoSides side) {
+        for (LimitType type : List.of(LimitType.CURRENT, LimitType.ACTIVE_POWER, LimitType.APPARENT_POWER)) {
+            BranchSideLimits limits = BranchSideLimits.create(branch, side, type, limitScalingManager);
+            if (!limits.groups.isEmpty()) {
+                branchLimits.add(limits);
             }
         }
     }
 
     /**
-     * Detect violation limits on one branch and add them to the given list
-     * @param branch branch of interest
-     * @param branchFlows branch flows of the current network state
+     * Get the flow to compare with given limits. Only this flow is evaluated, as evaluating all the flows of the branch is slower.
      */
-    private void detectBranchViolations(LfBranch branch, NetworkStateBranchFlows branchFlows) {
-        BranchSideLimits limits1 = getBranchSideLimits(branch, branch.getBus1(), LfBranch::getLimits1);
-        BranchSideLimits limits2 = getBranchSideLimits(branch, branch.getBus2(), LfBranch::getLimits2);
-        if (limits1.isEmpty() && limits2.isEmpty()) {
-            // limits are fetched before flows so that zero impedance flows, computed on the whole zero impedance
-            // network at first request, are never computed for branches without limits
-            return;
-        }
-
-        // detect violation limits on a branch
-        // Only detect the most serious one (findFirst) : limit violations are ordered by severity
+    private static double getFlow(BranchSideLimits limits, NetworkStateBranchFlows branchFlows) {
+        LfBranch branch = limits.branch;
         if (branchFlows.isZeroImpedance(branch)) {
             // zero impedance branches have no flow evaluables: all their flows are computed per zero impedance network
             LfBranch.LfBranchResults flows = branchFlows.getFlows(branch);
-            detectBranchSideViolations(branch, branch.getBus1(), limits1, flows::i1, flows::p1, flows::q1, TwoSides.ONE);
-            detectBranchSideViolations(branch, branch.getBus2(), limits2, flows::i2, flows::p2, flows::q2, TwoSides.TWO);
-        } else {
-            // NetworkStateBranchFlows.getFlows would also work for impedant branches, but it eagerly evaluates the six
-            // flows (p, q, i on both sides). Passing the branch evaluables instead defers evaluation to the quantities
-            // that actually have limits, typically only the currents: see detectBranchSideViolations
-            detectBranchSideViolations(branch, branch.getBus1(), limits1, branch.getI1(), branch.getP1(), branch.getQ1(), TwoSides.ONE);
-            detectBranchSideViolations(branch, branch.getBus2(), limits2, branch.getI2(), branch.getP2(), branch.getQ2(), TwoSides.TWO);
+            return limits.side == TwoSides.ONE ? getFlow(limits.type, flows::i1, flows::p1, flows::q1)
+                                               : getFlow(limits.type, flows::i2, flows::p2, flows::q2);
+        }
+        return limits.side == TwoSides.ONE ? getFlow(limits.type, branch.getI1(), branch.getP1(), branch.getQ1())
+                                           : getFlow(limits.type, branch.getI2(), branch.getP2(), branch.getQ2());
+    }
+
+    private static double getFlow(LimitType type, Evaluable i, Evaluable p, Evaluable q) {
+        return switch (type) {
+            case CURRENT -> i.eval();
+            case ACTIVE_POWER -> p.eval();
+            case APPARENT_POWER -> Math.hypot(p.eval(), q.eval()); // may be NaN for fictitious branches: no violation
+            default -> throw new IllegalStateException("Unexpected branch limit type: " + type);
+        };
+    }
+
+    private void detectBranchViolations(BranchSideLimits limits, NetworkStateBranchFlows branchFlows) {
+        double flow = getFlow(limits, branchFlows);
+        if (Math.abs(flow) > limits.lowestValue) {
+            for (LfBranch.LfLimitsGroup group : limits.groups) {
+                // only the most serious violation: limits are ordered by severity
+                group.getSortedLimits().stream()
+                        .filter(limit -> Math.abs(flow) > limit.getScaledValue())
+                        .findFirst()
+                        .ifPresent(limit -> addBranchLimitViolation(createLimitViolation(limits, group.getOperationalLimitsGroupId(), limit, flow)));
+            }
         }
     }
 
-    private static LimitViolation createLimitViolation(LfBranch branch, String operationalLimitsGroupId, LfBranch.LfLimit limit,
-                                                       LimitViolationType type, double scale, double value,
-                                                       TwoSides side) {
+    private static LimitViolation createLimitViolation(BranchSideLimits limits, String operationalLimitsGroupId, LfBranch.LfLimit limit, double value) {
+        LfBranch branch = limits.branch;
+        double scale = limits.type == LimitType.CURRENT ? PerUnit.ib(limits.getBus().getNominalV()) : PerUnit.SB;
         return new LimitViolationBuilder()
                 .subject(branch.getMainOriginalId())
                 .operationalLimitsGroupId(operationalLimitsGroupId)
-                .type(type)
+                .type(LimitViolationType.valueOf(limits.type.name()))
                 .limitName(limit.getName())
                 .duration(limit.getAcceptableDuration())
                 .limit(limit.getValue() * scale)
                 .scaling(limit.getScaling())
                 .value(value * scale)
-                .side(branch.getOriginalSide().orElse(side.toThreeSides()))
+                .side(branch.getOriginalSide().orElse(limits.side.toThreeSides()))
                 .build();
     }
 
