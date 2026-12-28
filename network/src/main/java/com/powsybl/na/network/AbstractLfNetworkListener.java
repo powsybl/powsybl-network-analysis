@@ -88,6 +88,31 @@ public abstract class AbstractLfNetworkListener implements LfNetworkListener {
     }
 
     @Override
+    public void onLoadAbsVariableActivePowerTargetChange(LfLoad load, double oldAbsVariableTargetP, double newAbsVariableTargetP) {
+        // empty
+    }
+
+    @Override
+    public void onOriginalLoadDisableChange(LfLoad load, String originalId, boolean disabled) {
+        // empty
+    }
+
+    @Override
+    public void onGenerationInitialActivePowerTargetChange(LfGenerator generator, double oldInitialTargetP, double newInitialTargetP) {
+        // empty
+    }
+
+    @Override
+    public void onGeneratorParticipationChange(LfGenerator generator, boolean participating) {
+        // empty
+    }
+
+    @Override
+    public void onGeneratorDisableChange(LfGenerator generator, boolean disabled) {
+        // empty
+    }
+
+    @Override
     public void onZeroImpedanceNetworkSpanningTreeChange(LfBranch branch, LoadFlowModel loadFlowModel, boolean spanningTree) {
         // empty
     }

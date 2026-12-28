@@ -112,12 +112,10 @@ public final class LfGeneratorImpl extends AbstractLfGenerator {
 
     @Override
     public void reApplyActivePowerControlChecks(LfNetworkParameters parameters, LfNetworkLoadingReport report) {
-        participating = initialParticipating;
         var generator = getGenerator();
-        if (!checkActivePowerControl(generator.getId(), targetP * PerUnit.SB, generator.getMaxP(), minTargetP, maxTargetP,
-                parameters, report)) {
-            participating = false;
-        }
+        boolean checked = checkActivePowerControl(generator.getId(), targetP * PerUnit.SB, generator.getMaxP(), minTargetP, maxTargetP,
+                parameters, report);
+        setParticipating(initialParticipating && checked);
     }
 
     private static void createAsym(Generator generator, LfGeneratorImpl lfGenerator) {
@@ -227,7 +225,12 @@ public final class LfGeneratorImpl extends AbstractLfGenerator {
 
     @Override
     public void setParticipating(boolean participating) {
-        this.participating = participating;
+        if (participating != this.participating) {
+            this.participating = participating;
+            for (LfNetworkListener listener : bus.getNetwork().getListeners()) {
+                listener.onGeneratorParticipationChange(this, participating);
+            }
+        }
     }
 
     @Override

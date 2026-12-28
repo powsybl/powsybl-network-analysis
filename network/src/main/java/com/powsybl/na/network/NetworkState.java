@@ -62,6 +62,14 @@ public class NetworkState {
         return new NetworkState(network, busStates, branchStates, hvdcStates, acDcConverterStates, excludedSlackBuses, areaStates);
     }
 
+    List<BranchState> getBranchStates() {
+        return branchStates;
+    }
+
+    List<HvdcState> getHvdcStates() {
+        return hvdcStates;
+    }
+
     public void restore() {
         LOGGER.trace("Restoring network state");
         ElementState.restore(busStates);

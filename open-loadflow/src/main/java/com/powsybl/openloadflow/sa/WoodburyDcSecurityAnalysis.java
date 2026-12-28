@@ -20,6 +20,8 @@ import com.powsybl.math.matrix.DenseMatrix;
 import com.powsybl.math.matrix.MatrixFactory;
 import com.powsybl.na.commons.Indexed;
 import com.powsybl.na.commons.PerUnit;
+import com.powsybl.na.equations.StateVector;
+import com.powsybl.na.equations.dc.DcVariableType;
 import com.powsybl.na.graph.GraphConnectivityFactory;
 import com.powsybl.na.network.*;
 import com.powsybl.na.network.action.*;
@@ -32,6 +34,7 @@ import com.powsybl.openloadflow.dc.fastdc.ComputedContingencyElement;
 import com.powsybl.openloadflow.dc.fastdc.ComputedElement;
 import com.powsybl.openloadflow.dc.fastdc.ConnectivityBreakAnalysis;
 import com.powsybl.openloadflow.dc.fastdc.ConnectivityBreakAnalysis.ConnectivityAnalysisResult;
+import com.powsybl.openloadflow.dc.fastdc.ConnectivityBreakAnalysis.ConnectivityBreakAnalysisResults;
 import com.powsybl.openloadflow.dc.fastdc.WoodburyEngine;
 import com.powsybl.openloadflow.lf.util.LfReports;
 import com.powsybl.security.LimitViolationsResult;
@@ -44,8 +47,6 @@ import com.powsybl.security.results.*;
 import org.slf4j.event.Level;
 
 import java.util.*;
-import java.util.function.BiFunction;
-import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -57,14 +58,17 @@ import static com.powsybl.openloadflow.dc.DcLoadFlowEngine.updateNetwork;
  */
 public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
 
-    private record WoodburyContext(DcLoadFlowContext dcLoadFlowContext, Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId, Map<String, LfAction> lfActionById,
+    /**
+     * @param preContingencyStateVector the states before contingency, that must not be modified
+     * @param actionElementsByLfAction the Woodbury elements modelling each action
+     * @param actionsStates the states calculated with +1 -1 for the action elements
+     */
+    private record WoodburyContext(DcLoadFlowContext dcLoadFlowContext, TrackedDcNetworkState networkState, StateVector preContingencyStateVector,
+                                   ConnectivityBreakAnalysisResults connectivityBreakAnalysisResults,
+                                   Map<LfAction, List<ComputedElement>> actionElementsByLfAction, DenseMatrix actionsStates,
+                                   Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId, Map<String, LfAction> lfActionById,
                                    boolean createResultExtension, SecurityAnalysisParameters.IncreasedViolationsParameters violationsParameters,
                                    List<LimitScaling> limitScalings, SecurityAnalysisParameters.ModifiedMonitoredElementsParameters modifiedMonitoredElementsParameters) {
-    }
-
-    private record ToFastDcResults(Function<ConnectivityAnalysisResult, double[]> toPostContingencyStates,
-                                   BiFunction<ConnectivityAnalysisResult, LfOperatorStrategy, ConnectivityAnalysisResult> toPostContingencyAndOperatorStrategyConnectivityAnalysisResult,
-                                   Function<ConnectivityAnalysisResult, double[]> toPostContingencyAndOperatorStrategyStates) {
     }
 
     private record SecurityAnalysisSimulationResults(PreContingencyNetworkResult preContingencyNetworkResult, LimitViolationManager preContingencyLimitViolationManager,
@@ -101,88 +105,83 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
     }
 
     /**
-     * Calculate post contingency states for a contingency.
-     * In case of connectivity break, a pre-computation is done to reset active power flow of hvdc lines on which one bus is lost.
-     * If connectivity, a generator, a load or a phase tap changer is lost due to the contingency, the pre contingency flowStates are overridden.
-     * @return the post contingency states for the contingency.
+     * Calculate the states after a contingency and, if any, the actions of an operator strategy.
+     * The pre-contingency states are the starting point, unless injections, phase shifts or connectivity are modified: a new
+     * load flow is then needed.
+     * The network is left in its pre-contingency state.
      */
-    private double[] calculatePostContingencyStates(DcLoadFlowContext loadFlowContext, DenseMatrix contingenciesStates, double[] flowStates,
-                                                    ConnectivityAnalysisResult connectivityAnalysisResult, Map<String, ComputedContingencyElement> contingencyElementByBranch,
-                                                    ReportNode reportNode) {
-        return calculatePostContingencyAndOperatorStrategyStates(loadFlowContext, contingenciesStates, flowStates, connectivityAnalysisResult, contingencyElementByBranch,
-                Collections.emptyMap(), DenseMatrix.EMPTY, reportNode);
-    }
-
-    /**
-     * Calculate post contingency and post operator strategy states, for a contingency and operator strategy actions.
-     * In case of connectivity break, a pre-computation is done to reset active power flow of hvdc lines on which one bus is lost.
-     * If connectivity, a generator, a load or a phase tap changer is lost/modified due to the contingency/operator strategy, the pre contingency flowStates are overridden.
-     * @return the post contingency and operator strategy states.
-     */
-    private double[] calculatePostContingencyAndOperatorStrategyStates(DcLoadFlowContext loadFlowContext, DenseMatrix contingenciesStates, double[] flowStates,
-                                                                       ConnectivityAnalysisResult connectivityAnalysisResult, Map<String, ComputedContingencyElement> contingencyElementByBranch,
-                                                                       Map<LfAction, List<ComputedElement>> actionElementByLfAction, DenseMatrix actionsStates, ReportNode reportNode) {
+    private double[] calculatePostContingencyAndOperatorStrategyStates(WoodburyContext woodburyContext, ConnectivityAnalysisResult connectivityAnalysisResult) {
+        DcLoadFlowContext loadFlowContext = woodburyContext.dcLoadFlowContext;
+        DcLoadFlowParameters parameters = loadFlowContext.getParameters();
+        ConnectivityBreakAnalysisResults connectivityBreakAnalysisResults = woodburyContext.connectivityBreakAnalysisResults;
         PropagatedContingency contingency = connectivityAnalysisResult.getPropagatedContingency();
         Set<LfBus> disabledBuses = connectivityAnalysisResult.getDisabledBuses();
-        Set<LfBranch> partialDisabledBranches = connectivityAnalysisResult.getPartialDisabledBranches();
         Set<String> elementsToReconnect = connectivityAnalysisResult.getElementsToReconnect();
-        List<LfAction> operatorStrategyLfActions = connectivityAnalysisResult.getOperatorStrategy() != null ? connectivityAnalysisResult.getOperatorStrategy().getActions() : Collections.emptyList();
-
-        // reset active flow of hvdc line without power
-        connectivityAnalysisResult.getHvdcsWithoutPower().forEach(hvdcWithoutPower -> {
-            contingency.getGeneratorIdsToLose().add(hvdcWithoutPower.getConverterStation1().getId());
-            contingency.getGeneratorIdsToLose().add(hvdcWithoutPower.getConverterStation2().getId());
-        });
+        List<LfAction> lfActions = connectivityAnalysisResult.getOperatorStrategy() != null ? connectivityAnalysisResult.getOperatorStrategy().getActions() : Collections.emptyList();
 
         List<ComputedContingencyElement> contingencyElements = contingency.getBranchIdsToOpen().keySet().stream()
                 .filter(element -> !elementsToReconnect.contains(element))
-                .map(contingencyElementByBranch::get)
+                .map(connectivityBreakAnalysisResults.contingencyElementByBranch()::get)
                 .toList();
-        List<ComputedElement> actionElements = operatorStrategyLfActions.stream()
-                .map(actionElementByLfAction::get)
+        List<ComputedElement> actionElements = lfActions.stream()
+                .map(woodburyContext.actionElementsByLfAction::get)
                 .filter(Objects::nonNull)
                 .flatMap(Collection::stream)
                 .filter(actionElement -> !elementsToReconnect.contains(actionElement.getLfElement().getId()))
                 .toList();
 
-        var lfNetwork = loadFlowContext.getNetwork();
-        Set<LfBranch> disabledBranches = contingency.getBranchIdsToOpen().keySet().stream().map(lfNetwork::getBranchById).collect(Collectors.toSet());
-        disabledBranches.addAll(partialDisabledBranches);
-        DisabledNetwork disabledNetwork = new DisabledNetwork(disabledBuses, disabledBranches);
+        boolean injectionLost = !contingency.getGeneratorIdsToLose().isEmpty()
+                || !contingency.getLoadIdsToLose().isEmpty()
+                || !connectivityAnalysisResult.getHvdcsWithoutPower().isEmpty();
+        boolean phaseShifterLost = contingencyElements.stream().anyMatch(element -> element.getLfBranch().hasPhaseControllerCapability());
 
-        WoodburyEngine engine = new WoodburyEngine(loadFlowContext.getParameters().getEquationSystemCreationParameters(), contingencyElements, contingenciesStates, actionElements, actionsStates);
-        double[] newFlowStates = flowStates;
-        if (contingency.getGeneratorIdsToLose().isEmpty() && contingency.getLoadIdsToLose().isEmpty()) {
-
-            // get the lost phase tap changers for this contingency
-            Set<LfBranch> lostPhaseControllers = contingency.getBranchIdsToOpen().keySet().stream()
-                    .filter(element -> !elementsToReconnect.contains(element))
-                    .map(contingencyElementByBranch::get)
-                    .map(ComputedContingencyElement::getLfBranch)
-                    .filter(LfBranch::hasPhaseControllerCapability)
-                    .collect(Collectors.toSet());
-
-            // if a phase tap changer is lost or if the connectivity have changed, we must recompute load flows
-            // same if there is an action, as they are only on pst for now
-            if (!disabledBuses.isEmpty() || !lostPhaseControllers.isEmpty() || !operatorStrategyLfActions.isEmpty()) {
-                newFlowStates = WoodburyEngine.runDcLoadFlowWithModifiedTargetVector(loadFlowContext, disabledNetwork, operatorStrategyLfActions, reportNode);
+        double[] states;
+        if (injectionLost || phaseShifterLost || !disabledBuses.isEmpty() || !lfActions.isEmpty()) {
+            if (injectionLost) {
+                // only process the power shifts due to the loss of loads, generators, and HVDCs
+                // the loss of buses and phase shifts are taken into account by the load flow, with the disabled network
+                connectivityAnalysisResult.toLfContingency()
+                        .ifPresent(lfContingency -> lfContingency.processLostPowerChanges(parameters.getBalanceType(), false));
             }
-            engine.toPostContingencyAndOperatorStrategyStates(newFlowStates);
+            DisabledNetwork disabledNetwork = new DisabledNetwork(disabledBuses, getDisabledBranches(loadFlowContext.getNetwork(), connectivityAnalysisResult));
+            states = WoodburyEngine.runDcLoadFlowWithModifiedTargetVector(loadFlowContext, disabledNetwork, lfActions, reportNode);
+            // the load flow also modifies the network, to distribute the slack and to apply the actions on injections
+            woodburyContext.networkState.restore();
         } else {
-            // if we have a contingency including the loss of a DC line or a generator or a load
-            // save dc buses' base state for later restoration after processing lost power changes
-            DcLoadFlowParameters lfParameters = loadFlowContext.getParameters();
-            List<BusDcState> busStates = ElementState.save(lfNetwork.getBuses(), BusDcState::save);
-            connectivityAnalysisResult.toLfContingency()
-                    // only process the power shifts due to the loss of loads, generators, and HVDCs
-                    // the loss of buses and phase shifts are taken into account in the override of the flow states
-                    .ifPresent(lfContingency -> lfContingency.processLostPowerChanges(lfParameters.getBalanceType(), false));
-            newFlowStates = WoodburyEngine.runDcLoadFlowWithModifiedTargetVector(loadFlowContext, disabledNetwork, operatorStrategyLfActions, reportNode);
-            engine.toPostContingencyAndOperatorStrategyStates(newFlowStates);
-            ElementState.restore(busStates);
+            states = woodburyContext.preContingencyStateVector.get().clone();
         }
 
-        return newFlowStates;
+        new WoodburyEngine(parameters.getEquationSystemCreationParameters(), contingencyElements, connectivityBreakAnalysisResults.contingenciesStates(),
+                actionElements, woodburyContext.actionsStates)
+                .toPostContingencyAndOperatorStrategyStates(states);
+        return states;
+    }
+
+    /**
+     * Get the branches disabled due to the contingency, the operator strategy or the connectivity loss.
+     * Note that branches with one side opened are considered as disabled.
+     */
+    private static Set<LfBranch> getDisabledBranches(LfNetwork lfNetwork, ConnectivityAnalysisResult connectivityAnalysisResult) {
+        Set<LfBranch> disabledBranches = connectivityAnalysisResult.getPropagatedContingency().getBranchIdsToOpen().keySet().stream()
+                .map(lfNetwork::getBranchById)
+                .collect(Collectors.toSet());
+        disabledBranches.addAll(connectivityAnalysisResult.getPartialDisabledBranches());
+        return disabledBranches;
+    }
+
+    /**
+     * Update the network with calculated states, then apply the contingency.
+     */
+    private static void updateNetworkAndApplyContingency(WoodburyContext woodburyContext, double[] states, LfContingency lfContingency) {
+        DcLoadFlowContext loadFlowContext = woodburyContext.dcLoadFlowContext;
+        LfNetwork lfNetwork = loadFlowContext.getNetwork();
+        loadFlowContext.getEquationSystem().getStateVector().set(states);
+        // only update bus angles: phase shifts are fixed by the tap positions, as phase control is off in fast DC
+        loadFlowContext.getEquationSystem().getIndex().getSortedVariablesToFind().stream()
+                .filter(variable -> variable.getType() == DcVariableType.BUS_PHI)
+                .forEach(variable -> lfNetwork.getBus(variable.getElementNum()).setAngle(states[variable.getRow()]));
+        // AC quantities are not updated, as they are not used and not restored after each contingency
+        lfContingency.apply(loadFlowContext.getParameters().getBalanceType(), false);
     }
 
     // no zero impedance branch in fast DC mode (min impedance enforced): only branch evaluables are read
@@ -201,10 +200,7 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
         LfNetwork lfNetwork = loadFlowContext.getNetwork();
 
         // update network state with post contingency states
-        loadFlowContext.getEquationSystem().getStateVector().set(postContingencyStates);
-        updateNetwork(lfNetwork, loadFlowContext.getEquationSystem(), postContingencyStates);
-
-        lfContingency.apply(loadFlowContext.getParameters().getBalanceType());
+        updateNetworkAndApplyContingency(woodburyContext, postContingencyStates, lfContingency);
 
         // update post contingency network result
         var postContingencyNetworkResult = new PostContingencyNetworkResult(lfNetwork, monitorIndex, woodburyContext.createResultExtension,
@@ -251,12 +247,8 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
         DcLoadFlowContext loadFlowContext = woodburyContext.dcLoadFlowContext;
         LfNetwork lfNetwork = loadFlowContext.getNetwork();
 
-        // update network state with post contingency and post operator strategy states
-        loadFlowContext.getEquationSystem().getStateVector().set(postContingencyAndOperatorStrategyStates);
-        updateNetwork(lfNetwork, loadFlowContext.getEquationSystem(), postContingencyAndOperatorStrategyStates);
-
-        // apply modifications to compute results
-        lfContingency.apply(loadFlowContext.getParameters().getBalanceType());
+        // update network state with post contingency and post operator strategy states, and apply modifications to compute results
+        updateNetworkAndApplyContingency(woodburyContext, postContingencyAndOperatorStrategyStates, lfContingency);
         LfActionUtils.applyListOfActions(operatorStrategyLfActions, lfNetwork, lfContingency, loadFlowContext.getParameters().getNetworkParameters());
 
         // update network result
@@ -287,20 +279,15 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
      * Add the post contingency and operator strategy results, associated to given connectivity analysis result, in given security analysis simulation results.
      *
      * @param woodburyContext the context in which the security analysis is conducted.
-     * @param toFastDcResults the functions used to computed post contingency and post operator strategy states and connectivity analysis result.
-     * @param restorePreContingencyStates the runnable to restore the pre contingency states after the computation of post contingency and post operator strategy states.
      */
     private void addPostContingencyAndOperatorStrategyResults(WoodburyContext woodburyContext, ConnectivityAnalysisResult connectivityAnalysisResult,
-                                                              ToFastDcResults toFastDcResults, Runnable restorePreContingencyStates,
                                                               SecurityAnalysisSimulationResults securityAnalysisSimulationResults) {
         // process results only if contingency impacts the network
         connectivityAnalysisResult.toLfContingency()
-            .ifPresent(lfContingency -> processContingency(woodburyContext, connectivityAnalysisResult,
-                toFastDcResults, restorePreContingencyStates, securityAnalysisSimulationResults, lfContingency));
+            .ifPresent(lfContingency -> processContingency(woodburyContext, connectivityAnalysisResult, securityAnalysisSimulationResults, lfContingency));
     }
 
     private void processContingency(WoodburyContext woodburyContext, ConnectivityAnalysisResult connectivityAnalysisResult,
-                                    ToFastDcResults toFastDcResults, Runnable restorePreContingencyStates,
                                     SecurityAnalysisSimulationResults securityAnalysisSimulationResults,
                                     LfContingency lfContingency) {
 
@@ -315,11 +302,10 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
         // note that branches with one side opened due to the contingency are considered as disabled
         Predicate<LfBranch> isBranchDisabled = branch -> lfContingency.getDisabledNetwork().getBranchesStatus().containsKey(branch);
 
-        // process post contingency result with supplier giving post contingency states
         logPostContingencyStart(lfNetwork, lfContingency);
         Stopwatch stopwatch = Stopwatch.createStarted();
 
-        double[] postContingencyStates = toFastDcResults.toPostContingencyStates.apply(connectivityAnalysisResult);
+        double[] postContingencyStates = calculatePostContingencyAndOperatorStrategyStates(woodburyContext, connectivityAnalysisResult);
         PostContingencyResult postContingencyResult = computePostContingencyResultFromPostContingencyStates(woodburyContext, contingency, lfContingency,
             securityAnalysisSimulationResults.preContingencyLimitViolationManager, securityAnalysisSimulationResults.preContingencyNetworkResult, postContingencyStates, isBranchDisabled);
 
@@ -327,8 +313,8 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
         logPostContingencyEnd(lfNetwork, lfContingency, stopwatch);
         securityAnalysisSimulationResults.postContingencyResults.add(postContingencyResult);
 
-        // restore pre contingency states for next calculation
-        restorePreContingencyStates.run();
+        // restore pre contingency network state for next calculation
+        woodburyContext.networkState.restore();
 
         List<Indexed<OperatorStrategy>> operatorStrategiesForThisContingency = woodburyContext.operatorStrategiesByContingencyId.get(contingency.getId());
         if (operatorStrategiesForThisContingency != null) {
@@ -347,34 +333,28 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
                 logActionStart(lfNetwork, operatorStrategy.value());
                 stopwatch = Stopwatch.createStarted();
 
-                // process post contingency and operator strategy connectivity result with given supplier
                 // operator strategy actions might have changed the post contingency connectivity results
-                ConnectivityAnalysisResult postContingencyAndOperatorStrategyConnectivityAnalysisResult = toFastDcResults
-                    .toPostContingencyAndOperatorStrategyConnectivityAnalysisResult.apply(connectivityAnalysisResult, lfOperatorStrategy);
+                ConnectivityBreakAnalysisResults connectivityBreakAnalysisResults = woodburyContext.connectivityBreakAnalysisResults;
+                ConnectivityAnalysisResult postContingencyAndOperatorStrategyConnectivityAnalysisResult = ConnectivityBreakAnalysis
+                    .processPostContingencyAndPostOperatorStrategyConnectivityAnalysisResult(dcLoadFlowContext, connectivityAnalysisResult,
+                        connectivityBreakAnalysisResults.contingencyElementByBranch(), connectivityBreakAnalysisResults.contingenciesStates(),
+                        lfOperatorStrategy, woodburyContext.actionElementsByLfAction, woodburyContext.actionsStates);
 
-                // predicate to determine if a branch is disabled or not due to the contingency and operator strategy actions
-                // the connectivity results are used to determine which branches have been disabled, due to the contingency or connectivity loss
-                // note that branches with one side opened due to the modifications are considered as disabled
-                Predicate<LfBranch> isBranchDisabledDueToContingencyAndOperatorStrategy = branch -> {
-                    Set<LfBranch> disabledBranches = postContingencyAndOperatorStrategyConnectivityAnalysisResult.getPropagatedContingency()
-                        .getBranchIdsToOpen().keySet().stream().map(lfNetwork::getBranchById).collect(Collectors.toSet());
-                    disabledBranches.addAll(postContingencyAndOperatorStrategyConnectivityAnalysisResult.getPartialDisabledBranches());
-                    return disabledBranches.contains(branch);
-                };
+                Set<LfBranch> disabledBranches = getDisabledBranches(lfNetwork, postContingencyAndOperatorStrategyConnectivityAnalysisResult);
 
-                double[] postContingencyAndOperatorStrategyStates = toFastDcResults.toPostContingencyAndOperatorStrategyStates
-                    .apply(postContingencyAndOperatorStrategyConnectivityAnalysisResult);
+                double[] postContingencyAndOperatorStrategyStates = calculatePostContingencyAndOperatorStrategyStates(woodburyContext,
+                    postContingencyAndOperatorStrategyConnectivityAnalysisResult);
                 OperatorStrategyResult operatorStrategyResult = computeOperatorStrategyResultFromPostContingencyAndOperatorStrategyStates(woodburyContext,
                     lfContingency, operatorStrategy.value(), operatorStrategyLfActions,
                     securityAnalysisSimulationResults.preContingencyLimitViolationManager, contingency, securityAnalysisSimulationResults.preContingencyNetworkResult,
-                    postContingencyAndOperatorStrategyStates, isBranchDisabledDueToContingencyAndOperatorStrategy);
+                    postContingencyAndOperatorStrategyStates, disabledBranches::contains);
                 securityAnalysisSimulationResults.operatorStrategyResults.add(operatorStrategyResult);
 
                 stopwatch.stop();
                 logActionEnd(lfNetwork, operatorStrategy.value(), stopwatch);
 
-                // restore pre contingency states for next calculation
-                restorePreContingencyStates.run();
+                // restore pre contingency network state for next calculation
+                woodburyContext.networkState.restore();
             }
         }
     }
@@ -400,7 +380,8 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
         OpenSecurityAnalysisParameters openSecurityAnalysisParameters = OpenSecurityAnalysisParameters.getOrDefault(securityAnalysisParameters);
         boolean createResultExtension = openSecurityAnalysisParameters.isCreateResultExtension();
 
-        try (DcLoadFlowContext context = new DcLoadFlowContext(lfNetwork, dcParameters, false)) {
+        try (DcLoadFlowContext context = new DcLoadFlowContext(lfNetwork, dcParameters, false);
+             TrackedDcNetworkState networkState = new TrackedDcNetworkState(lfNetwork)) {
             ReportNode networkReportNode = lfNetwork.getReportNode();
             ReportNode preContSimReportNode = LfReports.createPreContingencySimulation(networkReportNode);
             lfNetwork.setReportNode(preContSimReportNode);
@@ -412,10 +393,6 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
 
             // compute the pre-contingency states
             double[] preContingencyStates = WoodburyEngine.runDcLoadFlowWithModifiedTargetVector(context, new DisabledNetwork(), reportNode);
-            // create workingContingencyStates that will be a working copy of pre-contingency states
-            double[] workingContingencyStates = new double[preContingencyStates.length];
-            System.arraycopy(preContingencyStates, 0, workingContingencyStates, 0, preContingencyStates.length);
-
             // set pre contingency angle states as state vector of equation system
             context.getEquationSystem().getStateVector().set(preContingencyStates);
 
@@ -435,12 +412,9 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
             // detect violations
             var preContingencyLimitViolationManager = new LimitViolationManager(limitScalings);
             preContingencyLimitViolationManager.detectViolations(lfNetwork, branchFlows);
-            WoodburyContext woodburyContext = new WoodburyContext(context, operatorStrategiesByContingencyId, lfActionById, createResultExtension,
-                    securityAnalysisParameters.getIncreasedViolationsParameters(), limitScalings,
-                    securityAnalysisParameters.getModifiedMonitoredElementsParameters());
 
             // compute states with +1 -1 to model the contingencies and run connectivity analysis
-            ConnectivityBreakAnalysis.ConnectivityBreakAnalysisResults connectivityBreakAnalysisResults = ConnectivityBreakAnalysis.run(context, propagatedContingencies);
+            ConnectivityBreakAnalysisResults connectivityBreakAnalysisResults = ConnectivityBreakAnalysis.run(context, propagatedContingencies);
 
             // the map is indexed by lf actions as different kind of actions can be given on the same branch
             Map<LfAction, List<ComputedElement>> actionElementsIndexByLfAction = ComputedElement.createActionElementsIndexByLfAction(lfActionById, context.getEquationSystem(),
@@ -451,54 +425,29 @@ public class WoodburyDcSecurityAnalysis extends DcSecurityAnalysis {
             DenseMatrix actionsStates = ComputedElement.calculateElementsStates(context, actionElementsIndexByLfAction.values().stream().flatMap(Collection::stream).toList());
 
             // save base state for later restoration after each contingency/action
-            NetworkState networkState = NetworkState.save(lfNetwork);
+            // only modified elements are restored, as restoring the whole network takes longer than calculating the states
+            networkState.save();
+
+            WoodburyContext woodburyContext = new WoodburyContext(context, networkState, new StateVector(preContingencyStates), connectivityBreakAnalysisResults,
+                    actionElementsIndexByLfAction, actionsStates, operatorStrategiesByContingencyId, lfActionById, createResultExtension,
+                    securityAnalysisParameters.getIncreasedViolationsParameters(), limitScalings,
+                    securityAnalysisParameters.getModifiedMonitoredElementsParameters());
 
             List<PostContingencyResult> postContingencyResults = new ArrayList<>();
             List<OperatorStrategyResult> operatorStrategyResults = new ArrayList<>();
             SecurityAnalysisSimulationResults securityAnalysisSimulationResults = new SecurityAnalysisSimulationResults(preContingencyNetworkResult,
                 preContingencyLimitViolationManager, postContingencyResults, operatorStrategyResults);
 
-            // supplier to compute post contingency states
-            // no need to distribute active mismatch due to connectivity modifications
-            // this is handled when the slack is distributed in pre contingency states override
-            Function<ConnectivityAnalysisResult, double[]> toPostContingencyStates = postContingencyConnectivityAnalysisResult ->
-                calculatePostContingencyStates(context, connectivityBreakAnalysisResults.contingenciesStates(), workingContingencyStates,
-                    postContingencyConnectivityAnalysisResult, connectivityBreakAnalysisResults.contingencyElementByBranch(), reportNode);
-
-            // function to compute post contingency and post operator strategy connectivity result, with post contingency connectivity result and operator strategy actions
-            // due to branch enabling/disabling actions, connectivity results may have changed
-            BiFunction<ConnectivityAnalysisResult, LfOperatorStrategy, ConnectivityAnalysisResult> toPostContingencyAndOperatorStrategyConnectivityAnalysisResult =
-                (postContingencyConnectivityAnalysisResult, operatorStrategyLfActions) ->
-                    ConnectivityBreakAnalysis.processPostContingencyAndPostOperatorStrategyConnectivityAnalysisResult(
-                            context, postContingencyConnectivityAnalysisResult, connectivityBreakAnalysisResults.contingencyElementByBranch(), connectivityBreakAnalysisResults.contingenciesStates(),
-                            operatorStrategyLfActions, actionElementsIndexByLfAction, actionsStates);
-
-            // function to compute post contingency and post operator strategy states
-            Function<ConnectivityAnalysisResult, double[]> toPostContingencyAndOperatorStrategyStates = postContingencyAndOperatorStrategyConnectivityAnalysisResult ->
-                    calculatePostContingencyAndOperatorStrategyStates(context, connectivityBreakAnalysisResults.contingenciesStates(),
-                            workingContingencyStates, postContingencyAndOperatorStrategyConnectivityAnalysisResult,
-                            connectivityBreakAnalysisResults.contingencyElementByBranch(), actionElementsIndexByLfAction, actionsStates, reportNode);
-            ToFastDcResults toFastDcResults = new ToFastDcResults(toPostContingencyStates, toPostContingencyAndOperatorStrategyConnectivityAnalysisResult, toPostContingencyAndOperatorStrategyStates);
-
             LOGGER.info("Processing post contingency results for contingencies with no connectivity break");
-            connectivityBreakAnalysisResults.nonBreakingConnectivityAnalysisResults().forEach(connectivityAnalysisResult -> {
-                // runnable to restore pre contingency states, after modifications applied to the lfNetwork
-                Runnable restorePreContingencyStates = () -> {
-                    // update workingContingencyStates as it may have been updated by post contingency states calculation
-                    System.arraycopy(preContingencyStates, 0, workingContingencyStates, 0, preContingencyStates.length);
-                    // restore pre contingency state
-                    networkState.restore();
-                };
-                addPostContingencyAndOperatorStrategyResults(woodburyContext, connectivityAnalysisResult, toFastDcResults, restorePreContingencyStates, securityAnalysisSimulationResults);
-            });
+            connectivityBreakAnalysisResults.nonBreakingConnectivityAnalysisResults().forEach(connectivityAnalysisResult ->
+                addPostContingencyAndOperatorStrategyResults(woodburyContext, connectivityAnalysisResult, securityAnalysisSimulationResults));
 
             LOGGER.info("Processing post contingency results for contingencies breaking connectivity");
-            connectivityBreakAnalysisResults.connectivityBreakingAnalysisResults().forEach(connectivityAnalysisResult -> {
-                // runnable to restore pre contingency states, after modifications applied to the lfNetwork
-                // no need to update workingContingencyStates as an override of flow states will be computed
-                Runnable restorePreContingencyStates = networkState::restore;
-                addPostContingencyAndOperatorStrategyResults(woodburyContext, connectivityAnalysisResult, toFastDcResults, restorePreContingencyStates, securityAnalysisSimulationResults);
-            });
+            connectivityBreakAnalysisResults.connectivityBreakingAnalysisResults().forEach(connectivityAnalysisResult ->
+                addPostContingencyAndOperatorStrategyResults(woodburyContext, connectivityAnalysisResult, securityAnalysisSimulationResults));
+
+            // calculated angles have not been restored after each contingency
+            networkState.restoreAll();
 
             return new SecurityAnalysisResult(
                     new PreContingencyResult(LoadFlowResult.ComponentResult.Status.CONVERGED,

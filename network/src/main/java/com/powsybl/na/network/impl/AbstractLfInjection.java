@@ -32,7 +32,7 @@ public abstract class AbstractLfInjection extends AbstractPropertyBag {
     }
 
     public void setInitialTargetPToTargetP() {
-        initialTargetP = targetP;
+        setInitialTargetP(targetP);
     }
 
     public double getTargetP() {

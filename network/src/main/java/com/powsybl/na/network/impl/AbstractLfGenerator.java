@@ -152,6 +152,17 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
     }
 
     @Override
+    public void setInitialTargetP(double initialTargetP) {
+        if (initialTargetP != this.initialTargetP) {
+            double oldInitialTargetP = this.initialTargetP;
+            super.setInitialTargetP(initialTargetP);
+            for (LfNetworkListener listener : bus.getNetwork().getListeners()) {
+                listener.onGenerationInitialActivePowerTargetChange(this, oldInitialTargetP, initialTargetP);
+            }
+        }
+    }
+
+    @Override
     public void setTargetP(double targetP) {
         if (targetP != this.targetP) {
             double oldTargetP = this.targetP;
@@ -575,7 +586,12 @@ public abstract class AbstractLfGenerator extends AbstractLfInjection implements
 
     @Override
     public void setDisabled(boolean disabled) {
-        this.disabled = disabled;
+        if (disabled != this.disabled) {
+            this.disabled = disabled;
+            for (LfNetworkListener listener : bus.getNetwork().getListeners()) {
+                listener.onGeneratorDisableChange(this, disabled);
+            }
+        }
     }
 
     @Override

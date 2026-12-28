@@ -136,7 +136,12 @@ public final class LfBatteryImpl extends AbstractLfGenerator {
 
     @Override
     public void setParticipating(boolean participating) {
-        this.participating = participating;
+        if (participating != this.participating) {
+            this.participating = participating;
+            for (LfNetworkListener listener : bus.getNetwork().getListeners()) {
+                listener.onGeneratorParticipationChange(this, participating);
+            }
+        }
     }
 
     @Override
@@ -159,11 +164,9 @@ public final class LfBatteryImpl extends AbstractLfGenerator {
 
     @Override
     public void reApplyActivePowerControlChecks(LfNetworkParameters parameters, LfNetworkLoadingReport report) {
-        participating = initialParticipating;
         var battery = getBattery();
-        if (!checkActivePowerControl(battery.getId(), targetP * PerUnit.SB, battery.getMaxP(), minTargetP, maxTargetP,
-                parameters, report)) {
-            participating = false;
-        }
+        boolean checked = checkActivePowerControl(battery.getId(), targetP * PerUnit.SB, battery.getMaxP(), minTargetP, maxTargetP,
+                parameters, report);
+        setParticipating(initialParticipating && checked);
     }
 }
