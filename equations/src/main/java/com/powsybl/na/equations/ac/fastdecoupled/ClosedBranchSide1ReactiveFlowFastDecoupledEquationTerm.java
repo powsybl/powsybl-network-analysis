@@ -24,12 +24,13 @@ import static com.powsybl.na.network.PiModel.R2;
 public class ClosedBranchSide1ReactiveFlowFastDecoupledEquationTerm
     extends AbstractClosedBranchAcFlowFastDecoupledEquationTerm<ClosedBranchSide1ReactiveFlowEquationTerm, ClosedBranchSide1ReactiveFlowEquationTermArrayEvaluator> {
 
-    public ClosedBranchSide1ReactiveFlowFastDecoupledEquationTerm(ClosedBranchSide1ReactiveFlowEquationTerm closedBranchSide1ReactiveFlowEquationTerm) {
-        super(closedBranchSide1ReactiveFlowEquationTerm);
+    public ClosedBranchSide1ReactiveFlowFastDecoupledEquationTerm(ClosedBranchSide1ReactiveFlowEquationTerm closedBranchSide1ReactiveFlowEquationTerm, boolean seriesReactanceOnly) {
+        super(closedBranchSide1ReactiveFlowEquationTerm, seriesReactanceOnly);
     }
 
-    public ClosedBranchSide1ReactiveFlowFastDecoupledEquationTerm(ClosedBranchSide1ReactiveFlowEquationTermArrayEvaluator closedBranchSide1ReactiveFlowEvaluator, int branchNum) {
-        super(closedBranchSide1ReactiveFlowEvaluator, branchNum);
+    public ClosedBranchSide1ReactiveFlowFastDecoupledEquationTerm(ClosedBranchSide1ReactiveFlowEquationTermArrayEvaluator closedBranchSide1ReactiveFlowEvaluator, int branchNum,
+            boolean seriesReactanceOnly) {
+        super(closedBranchSide1ReactiveFlowEvaluator, branchNum, seriesReactanceOnly);
     }
 
     public static double dq1dv1FastDecoupled(double y, double cosKsi, double b1, double v1, double r1, double cosTheta) {

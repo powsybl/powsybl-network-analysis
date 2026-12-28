@@ -72,12 +72,12 @@ public class FastDecoupled extends AbstractAcSolver {
     }
 
     private JacobianMatrixFastDecoupled initPhiJacobianMatrix(int rangeIndex) {
-        jPhi = new JacobianMatrixFastDecoupled(equationSystem, j.getMatrixFactory(), rangeIndex, true);
+        jPhi = new JacobianMatrixFastDecoupled(equationSystem, j.getMatrixFactory(), rangeIndex, true, parameters.getFastDecoupledVersion());
         return jPhi;
     }
 
     private JacobianMatrixFastDecoupled initVJacobianMatrix(int rangeIndex) {
-        jV = new JacobianMatrixFastDecoupled(equationSystem, j.getMatrixFactory(), rangeIndex, false);
+        jV = new JacobianMatrixFastDecoupled(equationSystem, j.getMatrixFactory(), rangeIndex, false, parameters.getFastDecoupledVersion());
         return jV;
     }
 

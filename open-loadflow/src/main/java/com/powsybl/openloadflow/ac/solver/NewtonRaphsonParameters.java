@@ -7,6 +7,8 @@
  */
 package com.powsybl.openloadflow.ac.solver;
 
+import com.powsybl.na.equations.ac.fastdecoupled.FastDecoupledVersion;
+
 import java.util.Objects;
 
 /**
@@ -35,6 +37,8 @@ public class NewtonRaphsonParameters extends AbstractNewtonParameters<NewtonRaph
     private NewtonRaphsonStoppingCriteria stoppingCriteria = new DefaultNewtonRaphsonStoppingCriteria();
 
     private boolean alwaysUpdateNetwork = ALWAYS_UPDATE_NETWORK_DEFAULT_VALUE;
+
+    private FastDecoupledVersion fastDecoupledVersion = FastDecoupledVersion.XB;
 
     public NewtonRaphsonStoppingCriteria getStoppingCriteria() {
         return stoppingCriteria;
@@ -100,6 +104,15 @@ public class NewtonRaphsonParameters extends AbstractNewtonParameters<NewtonRaph
         return this;
     }
 
+    public FastDecoupledVersion getFastDecoupledVersion() {
+        return fastDecoupledVersion;
+    }
+
+    public NewtonRaphsonParameters setFastDecoupledVersion(FastDecoupledVersion fastDecoupledVersion) {
+        this.fastDecoupledVersion = Objects.requireNonNull(fastDecoupledVersion);
+        return this;
+    }
+
     @Override
     public String toString() {
         return "NewtonRaphsonParameters(" +
@@ -111,6 +124,7 @@ public class NewtonRaphsonParameters extends AbstractNewtonParameters<NewtonRaph
                 ", lineSearchStateVectorScalingStepFold=" + lineSearchStateVectorScalingStepFold +
                 ", maxVoltageChangeStateVectorScalingMaxDv=" + maxVoltageChangeStateVectorScalingMaxDv +
                 ", maxVoltageChangeStateVectorScalingMaxDphi=" + maxVoltageChangeStateVectorScalingMaxDphi +
+                ", fastDecoupledVersion=" + fastDecoupledVersion +
                 ')';
     }
 }
