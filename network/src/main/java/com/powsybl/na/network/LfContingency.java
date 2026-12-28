@@ -146,8 +146,17 @@ public class LfContingency {
     }
 
     public void apply(LoadFlowParameters.BalanceType balanceType) {
+        apply(balanceType, true);
+    }
+
+    /**
+     * Apply the contingency to the network.
+     * @param balanceType the property defining how to manage active distribution.
+     * @param updateAcQuantities a boolean to indicate if voltage/reactive dependent quantities should be updated or not.
+     */
+    public void apply(LoadFlowParameters.BalanceType balanceType, boolean updateAcQuantities) {
         disabledNetwork.apply();
-        processLostPowerChanges(balanceType, true);
+        processLostPowerChanges(balanceType, updateAcQuantities);
     }
 
     /**

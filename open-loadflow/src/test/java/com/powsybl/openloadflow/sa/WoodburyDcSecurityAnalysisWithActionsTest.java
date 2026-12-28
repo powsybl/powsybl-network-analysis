@@ -18,6 +18,7 @@ import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.na.network.SlackBusSelectionMode;
 import com.powsybl.na.test.CommonTestConfig;
 import com.powsybl.na.test.LoadFlowAssert;
+import com.powsybl.na.test.networks.MetrixTutorialSixBusesSecurityAnalysisFactory;
 import com.powsybl.na.test.networks.NodeBreakerNetworkFactory;
 import com.powsybl.na.test.networks.PhaseControlFactory;
 import com.powsybl.na.test.networks.VoltageControlNetworkFactory;
@@ -26,6 +27,7 @@ import com.powsybl.security.SecurityAnalysisParameters;
 import com.powsybl.security.SecurityAnalysisResult;
 import com.powsybl.security.monitor.StateMonitor;
 import com.powsybl.security.results.BranchResult;
+import com.powsybl.security.results.NetworkResult;
 import com.powsybl.security.results.OperatorStrategyResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -812,5 +814,64 @@ class WoodburyDcSecurityAnalysisWithActionsTest extends AbstractOpenSecurityAnal
         assertEquals(0, operatorStrategyResult.getLimitViolationsResult().getLimitViolations().size());
         // in fast dc mode, no branch result is created for disabled branches on one side
         assertEquals(1, operatorStrategyResult.getNetworkResult().getBranchResults().size());
+    }
+
+    private static OperatorStrategy createOperatorStrategy(Contingency contingency, String... actionIds) {
+        return new OperatorStrategy(contingency.getId() + String.join("+", actionIds), ContingencyContext.specificContingency(contingency.getId()), new TrueCondition(), List.of(actionIds));
+    }
+
+    private static List<Double> getP1(NetworkResult networkResult) {
+        return networkResult.getBranchResults().stream().map(BranchResult::getP1).toList();
+    }
+
+    @Test
+    void testStateRestorationBetweenContingenciesAndOperatorStrategies() {
+        Network network = MetrixTutorialSixBusesSecurityAnalysisFactory.createWithCurrentLimits();
+        network.getHvdcLine("HVDC1").setActivePowerSetpoint(50);
+        List<Contingency> contingencies = List.of(Contingency.branch("S_SO_1"), Contingency.branch("NE_NO_1"),
+                Contingency.generator("SO_G1"), Contingency.load("SO_L"), Contingency.hvdcLine("HVDC1"));
+        List<Action> actions = List.of(new PhaseTapChangerTapPositionAction("tap", "NE_NO_1", false, 5),
+                new TerminalsConnectionAction("open", "SO_NO_2", true),
+                new GeneratorActionBuilder().withId("generator").withGeneratorId("SO_G2").withActivePowerRelativeValue(true).withActivePowerValue(-80).build(),
+                new LoadActionBuilder().withId("load").withLoadId("SE_L1").withRelativeValue(true).withActivePowerValue(60).build());
+        List<StateMonitor> monitors = createAllBranchesMonitors(network);
+        List<OperatorStrategy> operatorStrategies = contingencies.stream()
+                .flatMap(contingency -> actions.stream().map(action -> createOperatorStrategy(contingency, action.getId())))
+                .toList();
+        SecurityAnalysisResult result = runSecurityAnalysis(network, contingencies, monitors, securityAnalysisParameters, operatorStrategies, actions, ReportNode.NO_OP);
+
+        // same results when each contingency and operator strategy is simulated alone
+        for (Contingency contingency : contingencies) {
+            for (Action action : actions) {
+                OperatorStrategy operatorStrategy = createOperatorStrategy(contingency, action.getId());
+                SecurityAnalysisResult resultAlone = runSecurityAnalysis(network, List.of(contingency), monitors, securityAnalysisParameters, List.of(operatorStrategy), actions, ReportNode.NO_OP);
+                assertEquals(getP1(getPostContingencyResult(resultAlone, contingency.getId()).getNetworkResult()),
+                        getP1(getPostContingencyResult(result, contingency.getId()).getNetworkResult()));
+                assertEquals(getP1(getOperatorStrategyResult(resultAlone, operatorStrategy.getId()).getNetworkResult()),
+                        getP1(getOperatorStrategyResult(result, operatorStrategy.getId()).getNetworkResult()));
+            }
+        }
+    }
+
+    @Test
+    void testHvdcIsolatedByAnotherOperatorStrategy() {
+        Network network = MetrixTutorialSixBusesSecurityAnalysisFactory.createWithCurrentLimits();
+        network.getHvdcLine("HVDC1").setActivePowerSetpoint(100);
+        // only keep the HVDC station in SE
+        network.getGenerator("SE_G").remove();
+        network.getLoad("SE_L1").remove();
+        network.getLoad("SE_L2").remove();
+        Contingency contingency = Contingency.builder("contingency").addBranch("S_SE_1").addBranch("S_SE_2").build();
+        List<Action> actions = List.of(new TerminalsConnectionAction("open1", "SE_NE_1", true),
+                new TerminalsConnectionAction("open2", "SE_NE_2", true),
+                new TerminalsConnectionAction("other", "NO_N_1", true));
+        OperatorStrategy isolateHvdc = createOperatorStrategy(contingency, "open1", "open2");
+        OperatorStrategy keepHvdc = createOperatorStrategy(contingency, "other");
+
+        SecurityAnalysisResult result = runSecurityAnalysis(network, List.of(contingency), createAllBranchesMonitors(network), securityAnalysisParameters,
+                List.of(isolateHvdc, keepHvdc), actions, ReportNode.NO_OP);
+
+        assertEquals(0, getOperatorStrategyResult(result, isolateHvdc.getId()).getNetworkResult().getBranchResult("SO_NO_1").getP1(), DELTA_POWER);
+        assertEquals(-48.008, getOperatorStrategyResult(result, keepHvdc.getId()).getNetworkResult().getBranchResult("SO_NO_1").getP1(), DELTA_POWER);
     }
 }

@@ -45,6 +45,16 @@ public interface LfNetworkListener {
 
     void onShuntSusceptanceChange(LfShunt shunt, double b);
 
+    void onLoadAbsVariableActivePowerTargetChange(LfLoad load, double oldAbsVariableTargetP, double newAbsVariableTargetP);
+
+    void onOriginalLoadDisableChange(LfLoad load, String originalId, boolean disabled);
+
+    void onGenerationInitialActivePowerTargetChange(LfGenerator generator, double oldInitialTargetP, double newInitialTargetP);
+
+    void onGeneratorParticipationChange(LfGenerator generator, boolean participating);
+
+    void onGeneratorDisableChange(LfGenerator generator, boolean disabled);
+
     void onZeroImpedanceNetworkSpanningTreeChange(LfBranch branch, LoadFlowModel loadFlowModel, boolean spanningTree);
 
     void onZeroImpedanceNetworkSplit(LfZeroImpedanceNetwork initialNetwork, List<LfZeroImpedanceNetwork> splitNetworks, LoadFlowModel loadFlowModel);

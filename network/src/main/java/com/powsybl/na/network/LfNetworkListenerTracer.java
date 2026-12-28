@@ -133,6 +133,41 @@ public class LfNetworkListenerTracer implements LfNetworkListener {
     }
 
     @Override
+    public void onLoadAbsVariableActivePowerTargetChange(LfLoad load, double oldAbsVariableTargetP, double newAbsVariableTargetP) {
+        LOGGER.trace("onLoadAbsVariableActivePowerTargetChange(loadId='{}', oldAbsVariableTargetP={}, newAbsVariableTargetP={})",
+                load.getId(), oldAbsVariableTargetP, newAbsVariableTargetP);
+        delegate.onLoadAbsVariableActivePowerTargetChange(load, oldAbsVariableTargetP, newAbsVariableTargetP);
+    }
+
+    @Override
+    public void onOriginalLoadDisableChange(LfLoad load, String originalId, boolean disabled) {
+        LOGGER.trace("onOriginalLoadDisableChange(loadId='{}', originalId='{}', disabled={})",
+                load.getId(), originalId, disabled);
+        delegate.onOriginalLoadDisableChange(load, originalId, disabled);
+    }
+
+    @Override
+    public void onGenerationInitialActivePowerTargetChange(LfGenerator generator, double oldInitialTargetP, double newInitialTargetP) {
+        LOGGER.trace("onGenerationInitialActivePowerTargetChange(generatorId='{}', oldInitialTargetP={}, newInitialTargetP={})",
+                generator.getId(), oldInitialTargetP, newInitialTargetP);
+        delegate.onGenerationInitialActivePowerTargetChange(generator, oldInitialTargetP, newInitialTargetP);
+    }
+
+    @Override
+    public void onGeneratorParticipationChange(LfGenerator generator, boolean participating) {
+        LOGGER.trace("onGeneratorParticipationChange(generatorId='{}', participating={})",
+                generator.getId(), participating);
+        delegate.onGeneratorParticipationChange(generator, participating);
+    }
+
+    @Override
+    public void onGeneratorDisableChange(LfGenerator generator, boolean disabled) {
+        LOGGER.trace("onGeneratorDisableChange(generatorId='{}', disabled={})",
+                generator.getId(), disabled);
+        delegate.onGeneratorDisableChange(generator, disabled);
+    }
+
+    @Override
     public void onZeroImpedanceNetworkSpanningTreeChange(LfBranch branch, LoadFlowModel loadFlowModel, boolean spanningTree) {
         LOGGER.trace("onZeroImpedanceNetworkSpanningTreeChange(branchId='{}', loadFlowModel={}, spanningTree={})",
                 branch, loadFlowModel, spanningTree);

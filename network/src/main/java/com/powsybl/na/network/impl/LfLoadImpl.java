@@ -184,7 +184,13 @@ public class LfLoadImpl extends AbstractLfInjection implements LfLoad {
 
     @Override
     public void setAbsVariableTargetP(double absVariableTargetP) {
-        this.absVariableTargetP = absVariableTargetP;
+        if (absVariableTargetP != this.absVariableTargetP) {
+            double oldAbsVariableTargetP = this.absVariableTargetP;
+            this.absVariableTargetP = absVariableTargetP;
+            for (LfNetworkListener listener : bus.getNetwork().getListeners()) {
+                listener.onLoadAbsVariableActivePowerTargetChange(this, oldAbsVariableTargetP, absVariableTargetP);
+            }
+        }
     }
 
     public static double getAbsVariableTargetPPerUnit(Load load, boolean distributedOnConformLoad) {
@@ -270,7 +276,12 @@ public class LfLoadImpl extends AbstractLfInjection implements LfLoad {
 
     @Override
     public void setOriginalLoadDisabled(String originalId, boolean disabled) {
-        loadsDisablingStatus.put(originalId, disabled);
+        Boolean oldDisabled = loadsDisablingStatus.put(originalId, disabled);
+        if (oldDisabled == null || oldDisabled != disabled) {
+            for (LfNetworkListener listener : bus.getNetwork().getListeners()) {
+                listener.onOriginalLoadDisableChange(this, originalId, disabled);
+            }
+        }
     }
 
     @Override
