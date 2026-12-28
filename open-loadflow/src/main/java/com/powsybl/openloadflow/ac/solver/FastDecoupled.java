@@ -166,11 +166,20 @@ public class FastDecoupled extends AbstractAcSolver {
         }
     }
 
-    private void applyLineSearch(EquationSystem<AcVariableType, AcEquationType> equationSystem,
-                                 EquationVector<AcVariableType, AcEquationType> equationVector, double[] initialStateVector,
-                                 double[] partialEquationVector, double initialNorm, int systemFirstIndex, ReportNode reportNode) {
+    /**
+     * Reduces the step of a half-iteration, by dividing it by stepFold up to lineSearchMaxIt times, until the mismatch norm
+     * gets back below its initial value. Returns the kept step size.
+     */
+    static double applyLineSearch(EquationSystem<AcVariableType, AcEquationType> equationSystem,
+                                  EquationVector<AcVariableType, AcEquationType> equationVector,
+                                  TargetVector<AcVariableType, AcEquationType> targetVector, double[] initialStateVector,
+                                  double[] partialEquationVector, double initialNorm, int systemFirstIndex,
+                                  int lineSearchMaxIt, double stepFold, ReportNode reportNode) {
         double currentNorm = Vectors.norm2(equationVector.getArray());
         double stepSize = 1;
+        // best trial step, kept if no trial step decreases the norm
+        double bestStepSize = 1;
+        double bestNorm = currentNorm;
         int iteration = 1;
 
         while (currentNorm > initialNorm && iteration <= lineSearchMaxIt) {
@@ -188,12 +197,27 @@ public class FastDecoupled extends AbstractAcSolver {
 
             iteration++;
             stepSize /= stepFold;
+
+            if (currentNorm < bestNorm) {
+                bestNorm = currentNorm;
+                bestStepSize = stepSize;
+            }
+        }
+
+        if (currentNorm > initialNorm && bestStepSize != stepSize) {
+            // no trial step decreases the norm: keep the one that increases it the least
+            equationSystem.getStateVector().set(initialStateVector.clone());
+            Vectors.mult(partialEquationVector, bestStepSize / stepSize);
+            equationSystem.getStateVector().minusWithRange(partialEquationVector, systemFirstIndex);
+            equationVector.minus(targetVector);
+            stepSize = bestStepSize;
         }
 
         LOGGER.debug("Step size: {}", stepSize);
         if (reportNode != null) {
             LfReports.reportLineSearchStateVectorScaling(reportNode, stepSize);
         }
+        return stepSize;
     }
 
     private int retrieveBusNumFromEquation(Equation<AcVariableType, AcEquationType> equation) {
@@ -254,7 +278,8 @@ public class FastDecoupled extends AbstractAcSolver {
         // subtract targets from f(x) for next iteration
         equationVector.minus(targetVector);
         // Apply line-search
-        applyLineSearch(equationSystem, equationVector, initialStateVector, partialEquationVector, initialNorm, begin, iterationReportNode);
+        applyLineSearch(equationSystem, equationVector, targetVector, initialStateVector, partialEquationVector, initialNorm, begin,
+                        lineSearchMaxIt, stepFold, iterationReportNode);
     }
 
     private AcSolverStatus runIteration(MutableInt iterations, ReportNode reportNode, double[] phiEquationVector, double[] vEquationVector, int rangeIndex) {
