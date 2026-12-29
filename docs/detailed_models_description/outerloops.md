@@ -180,15 +180,16 @@ If a generator also controls the reactive power flow of the same branch, the gen
 
 Incremental outer loops adjust discrete controllers (phase tap changer positions, shunt compensator sections, ratio tap changer positions)
 step by step, the controllers always staying at one of their discrete positions. The following table also tells which ones account for the
-[combined influence of controllers](#combined-influence-of-controllers).
+[combined influence of controllers](#combined-influence-of-controllers), and links to the parameter limiting how much each controller can change
+in a single outer loop iteration.
 
-| Outer loop                                                                             | Controllers        | Controlled value            | AC / DC | Maximum change per outer loop iteration and controller                                                                                                  | Combined influence |
-|----------------------------------------------------------------------------------------|--------------------|-----------------------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------|
-| [Phase shifter control](#incremental-phase-shifter-control), active power control mode | Phase tap changers | Branch active power flow    | AC, DC  | [`incrementalPhaseShifterControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementalphaseshiftercontrolouterloopmaxtapshift) taps               | Yes                |
-| [Phase shifter control](#incremental-phase-shifter-control), current limiter mode      | Phase tap changers | Current of their own branch | AC      | [`incrementalPhaseShifterControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementalphaseshiftercontrolouterloopmaxtapshift) taps               | No                 |
-| [Shunt voltage control](#incremental-shunt-voltage-control)                            | Shunt compensators | Bus voltage                 | AC      | [`incrementalShuntControlOuterLoopMaxSectionShift`](../loadflow/parameters.md#incrementalshuntcontrolouterloopmaxsectionshift) sections                 | Yes                |
-| [Transformer voltage control](#incremental-transformer-voltage-control)                | Ratio tap changers | Bus voltage                 | AC      | [`incrementalTransformerRatioTapControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementaltransformerratiotapcontrolouterloopmaxtapshift) taps | Yes                |
-| [Transformer reactive power control](#incremental-transformer-reactive-power-control)  | Ratio tap changers | Branch reactive power flow  | AC      | [`incrementalTransformerRatioTapControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementaltransformerratiotapcontrolouterloopmaxtapshift) taps | No                 |
+| Outer loop                                                                                | Adjusts        | To control            | AC / DC | Combined influence | Limit per iteration                                                                                  |
+|-------------------------------------------------------------------------------------------|----------------|-----------------------|---------|--------------------|------------------------------------------------------------------------------------------------------|
+| [Phase shifter control](#incremental-phase-shifter-control),<br>active power control mode | Phase taps     | Branch active power   | AC, DC  | Yes                | [Max tap shift](../loadflow/parameters.md#incrementalphaseshiftercontrolouterloopmaxtapshift)        |
+| [Phase shifter control](#incremental-phase-shifter-control),<br>current limiter mode      | Phase taps     | Own branch current    | AC      | No                 | [Max tap shift](../loadflow/parameters.md#incrementalphaseshiftercontrolouterloopmaxtapshift)        |
+| [Shunt voltage control](#incremental-shunt-voltage-control)                               | Shunt sections | Bus voltage           | AC      | Yes                | [Max section shift](../loadflow/parameters.md#incrementalshuntcontrolouterloopmaxsectionshift)       |
+| [Transformer voltage control](#incremental-transformer-voltage-control)                   | Ratio taps     | Bus voltage           | AC      | Yes                | [Max tap shift](../loadflow/parameters.md#incrementaltransformerratiotapcontrolouterloopmaxtapshift) |
+| [Transformer reactive power control](#incremental-transformer-reactive-power-control)     | Ratio taps     | Branch reactive power | AC      | No                 | [Max tap shift](../loadflow/parameters.md#incrementaltransformerratiotapcontrolouterloopmaxtapshift) |
 
 ### Incremental outer loops principle
 
