@@ -120,12 +120,11 @@ The `IncrementalPhaseControl` outer loop adjusts phase tap changers step by step
 
 Phase shifters controlling an active power flow (active power control mode) are moved to the tap whose phase shift is the
 closest to the estimated one.
-This applies to both AC and DC load flows. The [combined influence](#combined-influence-of-controllers) of these phase shifters
-is taken into account, depending on [parameter `incrementalControlInteractionScope`](../loadflow/parameters.md#incrementalcontrolinteractionscope).
+This applies to both AC and DC load flows.
 
 Phase shifters limiting the current of their own branch (current limiter mode, AC only) are only adjusted when the current
 is above the limit: the tap is then shifted until the estimated current is below the limit, the limit being a one-sided
-constraint. These phase shifters are not part of the [combined influence](#combined-influence-of-controllers) prediction.
+constraint.
 
 In both modes, the number of taps a phase shifter can change in a single outer loop iteration is limited by
 [parameter `incrementalPhaseShifterControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementalphaseshiftercontrolouterloopmaxtapshift).
@@ -135,7 +134,6 @@ In both modes, the number of taps a phase shifter can change in a single outer l
 The `IncrementalShuntVoltageControl` outer loop adjusts shunt compensator sections step by step, following the
 [incremental outer loops principle](#incremental-outer-loops-principle). It is used when
 [parameter `shuntVoltageControlMode`](../loadflow/parameters.md#shuntvoltagecontrolmode) is `INCREMENTAL_VOLTAGE_CONTROL`.
-The [combined influence](#combined-influence-of-controllers) of the shunt compensators is taken into account, depending on [parameter `incrementalControlInteractionScope`](../loadflow/parameters.md#incrementalcontrolinteractionscope).
 
 The shunt compensators controlling the same bus are adjusted in successive passes within the same outer loop iteration:
 at each pass, each shunt compensator, from the one with the largest susceptance range to the smallest, can change by one section.
@@ -148,7 +146,6 @@ The number of sections a shunt compensator can change in a single outer loop ite
 The `IncrementalTransformerVoltageControl` outer loop adjusts ratio tap changers controlling a bus voltage step by step,
 following the [incremental outer loops principle](#incremental-outer-loops-principle). It is used when
 [parameter `transformerVoltageControlMode`](../loadflow/parameters.md#transformervoltagecontrolmode) is `INCREMENTAL_VOLTAGE_CONTROL`.
-The [combined influence](#combined-influence-of-controllers) of the transformers is taken into account, depending on [parameter `incrementalControlInteractionScope`](../loadflow/parameters.md#incrementalcontrolinteractionscope).
 
 When a single transformer controls a bus, it can change up to
 [parameter `incrementalTransformerRatioTapControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementaltransformerratiotapcontrolouterloopmaxtapshift)
@@ -182,7 +179,8 @@ If a generator also controls the reactive power flow of the same branch, the gen
 ## Incremental outer loops
 
 Incremental outer loops adjust discrete controllers (phase tap changer positions, shunt compensator sections, ratio tap changer positions)
-step by step, the controllers always staying at one of their discrete positions.
+step by step, the controllers always staying at one of their discrete positions. The following table also tells which ones account for the
+[combined influence of controllers](#combined-influence-of-controllers).
 
 | Outer loop                                                                             | Controllers        | Controlled value            | AC / DC | Maximum change per outer loop iteration and controller                                                                                                  | Combined influence |
 |----------------------------------------------------------------------------------------|--------------------|-----------------------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------|
@@ -242,22 +240,18 @@ controlled values of the outer loop:
 - Phase shifters in parallel, i.e. connecting the same two buses, are first moved together, by the same phase shift, when all of them
   are out of their deadband and need a phase shift in the same direction. Moving only one of them would mostly shift the flow to
   the others, and such a move could be refused for each of them. The phase shift is computed from their combined effect,
-  and limited to what all of them can reach
-  within the maximum number of taps per outer loop iteration. Otherwise, they are handled individually.
+  and limited to what all of them can reach within the maximum number of taps per outer loop iteration. Otherwise, they are handled individually.
 
   This does not apply to phase shifters that influence each other without connecting the same two buses, for example when each of them
   is in series with its own line: their moves may still be refused because of the effect on the other ones.
 
   Voltage controls do not need such a common move, because controllers influence each other differently:
-  - Active power: increasing the flow of a phase shifter decreases the flow of the ones in parallel, as they share the power transferred between
-    the two buses. When all of them need the same correction, each move taken alone therefore worsens the others, although moving
-    them together corrects all of them.
-  - Voltage: raising the voltage of a bus also raises the voltage of the neighboring buses. When they need the same correction, each move
-    helps the others. A move worsens a neighboring bus mostly when the corrections needed are opposite, i.e. when the targets are conflicting:
-    moving the controllers together would then push them apart, possibly up to their limits, mainly creating a reactive power circulation
-    between them for little voltage improvement. Refusing the move is the expected behavior.
-  - Transformers or shunts controlling the voltage of the same bus, which are the equivalent of parallel phase shifters, already belong to a single
-    voltage control and are adjusted together.
+  - Active power: phase shifters in parallel share the power transferred between their two buses, so increasing the flow of one decreases
+    the flow of the others. When all of them need the same correction, each move taken alone worsens the others.
+  - Voltage: raising the voltage of a bus also raises the voltage of the neighboring buses, so moves in the same direction help each other.
+    A move mostly worsens a neighboring bus when the targets are conflicting. Moving the controllers together would then push them apart,
+    mainly creating a reactive power circulation between them: refusing the move is the expected behavior.
+  - Transformers or shunts controlling the same bus, the equivalent of parallel phase shifters, already share a single voltage control.
 
 As the prediction relies on sensitivities, it is a linearization: the remaining error, if any, is corrected at the next outer loop iteration.
 
@@ -273,6 +267,5 @@ As a move is only accepted if it reduces the overall mismatch, i.e. the above ob
 target when this would worsen other controlled elements too much, for instance when nearby controlled elements have conflicting targets:
 the controlled values then end at a compromise, possibly outside of their deadbands.
 When [parameter `incrementalControlInteractionScope`](../loadflow/parameters.md#incrementalcontrolinteractionscope) is
-`SAME_CONTROLLED_ELEMENT`, a move is only evaluated on its own controlled element, and only the moves of the other controllers
-of the same controlled bus are accounted for (each phase shifter is considered alone): each controller tries to reach its own target, at the risk of the overshoots
-and oscillations described above.
+`SAME_CONTROLLED_ELEMENT`, a move is only evaluated on its own controlled element: each controller tries to reach its own target,
+at the risk of the overshoots and oscillations described above.

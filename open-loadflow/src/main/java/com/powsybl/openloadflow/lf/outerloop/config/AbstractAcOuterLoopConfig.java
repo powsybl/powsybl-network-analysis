@@ -117,18 +117,15 @@ public abstract class AbstractAcOuterLoopConfig implements AcOuterLoopConfig {
         return Optional.empty();
     }
 
-    protected static Optional<AcOuterLoop> createTransformerVoltageControlOuterLoop(LoadFlowParameters parameters,
-                                                                                    boolean useInitialTapPosition,
-                                                                                    OpenLoadFlowParameters.TransformerVoltageControlMode controlMode,
-                                                                                    int incrementalTransformerVoltageControlOuterLoopMaxTapShift,
-                                                                                    double generatorVoltageControlMinNominalVoltage,
-                                                                                    OpenLoadFlowParameters.IncrementalControlInteractionScope incrementalControlInteractionScope) {
+    protected static Optional<AcOuterLoop> createTransformerVoltageControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters.TransformerVoltageControlMode controlMode,
+                                                                                    OpenLoadFlowParameters parametersExt) {
         if (parameters.isTransformerVoltageControlOn()) {
             AcOuterLoop outerLoop = switch (controlMode) {
                 case WITH_GENERATOR_VOLTAGE_CONTROL -> new SimpleTransformerVoltageControlOuterLoop();
-                case AFTER_GENERATOR_VOLTAGE_CONTROL -> new TransformerVoltageControlOuterLoop(useInitialTapPosition, generatorVoltageControlMinNominalVoltage);
-                case INCREMENTAL_VOLTAGE_CONTROL -> new IncrementalTransformerVoltageControlOuterLoop(incrementalTransformerVoltageControlOuterLoopMaxTapShift,
-                                                                                                      incrementalControlInteractionScope);
+                case AFTER_GENERATOR_VOLTAGE_CONTROL -> new TransformerVoltageControlOuterLoop(parametersExt.isTransformerVoltageControlUseInitialTapPosition(),
+                                                                                               parametersExt.getGeneratorVoltageControlMinNominalVoltage());
+                case INCREMENTAL_VOLTAGE_CONTROL -> new IncrementalTransformerVoltageControlOuterLoop(parametersExt.getIncrementalTransformerRatioTapControlOuterLoopMaxTapShift(),
+                                                                                                      parametersExt.getIncrementalControlInteractionScope());
             };
             return Optional.of(outerLoop);
         }
@@ -136,12 +133,7 @@ public abstract class AbstractAcOuterLoopConfig implements AcOuterLoopConfig {
     }
 
     protected static Optional<AcOuterLoop> createTransformerVoltageControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt) {
-        return createTransformerVoltageControlOuterLoop(parameters,
-                                                        parametersExt.isTransformerVoltageControlUseInitialTapPosition(),
-                                                        parametersExt.getTransformerVoltageControlMode(),
-                                                        parametersExt.getIncrementalTransformerRatioTapControlOuterLoopMaxTapShift(),
-                                                        parametersExt.getGeneratorVoltageControlMinNominalVoltage(),
-                                                        parametersExt.getIncrementalControlInteractionScope());
+        return createTransformerVoltageControlOuterLoop(parameters, parametersExt.getTransformerVoltageControlMode(), parametersExt);
     }
 
     protected static Optional<AcOuterLoop> createTransformerReactivePowerControlOuterLoop(OpenLoadFlowParameters parametersExt) {
@@ -151,12 +143,13 @@ public abstract class AbstractAcOuterLoopConfig implements AcOuterLoopConfig {
         return Optional.empty();
     }
 
-    protected static Optional<AcOuterLoop> createShuntVoltageControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters.ShuntVoltageControlMode controlMode, int maxSectionShift,
-                                                                              OpenLoadFlowParameters.IncrementalControlInteractionScope incrementalControlInteractionScope) {
+    protected static Optional<AcOuterLoop> createShuntVoltageControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters.ShuntVoltageControlMode controlMode,
+                                                                              OpenLoadFlowParameters parametersExt) {
         if (parameters.isShuntCompensatorVoltageControlOn()) {
             AcOuterLoop outerLoop = switch (controlMode) {
                 case WITH_GENERATOR_VOLTAGE_CONTROL -> new ShuntVoltageControlOuterLoop();
-                case INCREMENTAL_VOLTAGE_CONTROL -> new IncrementalShuntVoltageControlOuterLoop(maxSectionShift, incrementalControlInteractionScope);
+                case INCREMENTAL_VOLTAGE_CONTROL -> new IncrementalShuntVoltageControlOuterLoop(parametersExt.getIncrementalShuntControlOuterLoopMaxSectionShift(),
+                                                                                                parametersExt.getIncrementalControlInteractionScope());
             };
             return Optional.of(outerLoop);
         }
@@ -164,16 +157,16 @@ public abstract class AbstractAcOuterLoopConfig implements AcOuterLoopConfig {
     }
 
     protected static Optional<AcOuterLoop> createShuntVoltageControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt) {
-        return createShuntVoltageControlOuterLoop(parameters, parametersExt.getShuntVoltageControlMode(), parametersExt.getIncrementalShuntControlOuterLoopMaxSectionShift(),
-                                                  parametersExt.getIncrementalControlInteractionScope());
+        return createShuntVoltageControlOuterLoop(parameters, parametersExt.getShuntVoltageControlMode(), parametersExt);
     }
 
-    protected static Optional<AcOuterLoop> createPhaseControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters.PhaseShifterControlMode controlMode, int maxTapShift,
-                                                                       OpenLoadFlowParameters.IncrementalControlInteractionScope incrementalControlInteractionScope) {
+    protected static Optional<AcOuterLoop> createPhaseControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters.PhaseShifterControlMode controlMode,
+                                                                       OpenLoadFlowParameters parametersExt) {
         if (parameters.isPhaseShifterRegulationOn()) {
             AcOuterLoop outerLoop = switch (controlMode) {
                 case CONTINUOUS_WITH_DISCRETISATION -> new PhaseControlOuterLoop();
-                case INCREMENTAL -> new AcIncrementalPhaseControlOuterLoop(maxTapShift, incrementalControlInteractionScope);
+                case INCREMENTAL -> new AcIncrementalPhaseControlOuterLoop(parametersExt.getIncrementalPhaseShifterControlOuterLoopMaxTapShift(),
+                                                                           parametersExt.getIncrementalControlInteractionScope());
             };
             return Optional.of(outerLoop);
         }
@@ -181,8 +174,7 @@ public abstract class AbstractAcOuterLoopConfig implements AcOuterLoopConfig {
     }
 
     protected static Optional<AcOuterLoop> createPhaseControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt) {
-        return createPhaseControlOuterLoop(parameters, parametersExt.getPhaseShifterControlMode(), parametersExt.getIncrementalPhaseShifterControlOuterLoopMaxTapShift(),
-                                           parametersExt.getIncrementalControlInteractionScope());
+        return createPhaseControlOuterLoop(parameters, parametersExt.getPhaseShifterControlMode(), parametersExt);
     }
 
     protected static Optional<AcOuterLoop> createAutomationSystemOuterLoop(OpenLoadFlowParameters parametersExt) {

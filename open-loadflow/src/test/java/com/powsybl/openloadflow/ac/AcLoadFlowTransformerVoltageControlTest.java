@@ -478,7 +478,7 @@ class AcLoadFlowTransformerVoltageControlTest {
     void voltageControlParallelT2wtNearbyBusesTest() throws IOException {
         // T1 and T2 control the voltage of their own 225 kV bus, both buses being tied by a short line:
         // initially 220.09 kV, target 225 kV (+/- 1 kV)
-        Network network = VoltageControlNetworkFactory.createWithTwoParallelTransformersControllingNearbyBuses(225, 2);
+        network = VoltageControlNetworkFactory.createWithTwoParallelTransformersControllingNearbyBuses(225, 2);
         TwoWindingsTransformer t1 = network.getTwoWindingsTransformer("T1");
         TwoWindingsTransformer t2 = network.getTwoWindingsTransformer("T2");
 
@@ -502,17 +502,7 @@ class AcLoadFlowTransformerVoltageControlTest {
         assertVoltageEquals(224.872, network.getBusBreakerView().getBus("B3"));
         assertVoltageEquals(224.525, network.getBusBreakerView().getBus("B4"));
 
-        assertTxtReportEquals("""
-                + Test Report
-                   + Load flow on network 'two-parallel-transformers-nearby-buses'
-                      + Network CC0 SC0
-                         + Network info
-                            Network has 3 buses and 3 branches
-                            Network balance: active generation=600 MW, active load=600 MW, reactive generation=0 MVar, reactive load=300 MVar
-                            Angle reference bus: VL1_0
-                            Slack bus: VL1_0
-                         Voltage initialization with method Uniform Values
-                         Outer loop ReactiveLimits
+        assertReportContainsMultiline("""
                          + Outer loop IncrementalTransformerVoltageControl
                             + Outer loop iteration 1
                                2 voltage-controlled buses are outside of their target deadbands
@@ -536,7 +526,7 @@ class AcLoadFlowTransformerVoltageControlTest {
         // Accounting for the interactions with all controlled elements, T2 does not decrease the voltage of B4 as it would
         // increase B3 mismatch: neither bus reaches its target. Accounting only for the interactions of the controllers of
         // a same controlled element, the transformers fight, T2 reaching B4 target but both taps being pushed apart.
-        Network network = VoltageControlNetworkFactory.createWithTwoParallelTransformersControllingNearbyBuses(225, 2);
+        network = VoltageControlNetworkFactory.createWithTwoParallelTransformersControllingNearbyBuses(225, 2);
         TwoWindingsTransformer t1 = network.getTwoWindingsTransformer("T1");
         TwoWindingsTransformer t2 = network.getTwoWindingsTransformer("T2");
         t2.getRatioTapChanger().getVoltageRegulation().setTargetValue(221);

@@ -122,34 +122,23 @@ public class IncrementalContextData {
             return excess * excess;
         }
 
-        private double getObjective(double[] mismatches) {
-            double objective = 0;
-            for (int i = 0; i < mismatches.length; i++) {
-                objective += getSquaredExcess(mismatches[i], i);
-            }
-            return objective;
-        }
-
         /**
          * @param controlledElement the controlled element the move is done for
          * @param valueChange predicted change of each controlled element value caused by the move
          * @return true, and predicted mismatches are updated, if the move reduces the mismatches outside of deadbands
          */
         public boolean applyIfImproved(T controlledElement, ToDoubleFunction<T> valueChange) {
-            if (interactionScope == IncrementalControlInteractionScope.SAME_CONTROLLED_ELEMENT) {
-                int i = indexes.get(controlledElement);
-                double newMismatch = mismatches[i] - valueChange.applyAsDouble(controlledElement);
-                if (getSquaredExcess(newMismatch, i) < getSquaredExcess(mismatches[i], i)) {
-                    mismatches[i] = newMismatch;
-                    return true;
-                }
-                return false;
+            List<T> evaluatedElements = interactionScope == IncrementalControlInteractionScope.SAME_CONTROLLED_ELEMENT ? List.of(controlledElement) : elements;
+            double[] newMismatches = mismatches.clone();
+            double objective = 0;
+            double newObjective = 0;
+            for (T element : evaluatedElements) {
+                int i = indexes.get(element);
+                newMismatches[i] -= valueChange.applyAsDouble(element);
+                objective += getSquaredExcess(mismatches[i], i);
+                newObjective += getSquaredExcess(newMismatches[i], i);
             }
-            double[] newMismatches = new double[mismatches.length];
-            for (int i = 0; i < mismatches.length; i++) {
-                newMismatches[i] = mismatches[i] - valueChange.applyAsDouble(elements.get(i));
-            }
-            if (getObjective(newMismatches) < getObjective(mismatches)) {
+            if (newObjective < objective) {
                 System.arraycopy(newMismatches, 0, mismatches, 0, mismatches.length);
                 return true;
             }

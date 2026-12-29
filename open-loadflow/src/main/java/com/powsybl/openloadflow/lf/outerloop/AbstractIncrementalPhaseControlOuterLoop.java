@@ -20,7 +20,6 @@ import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.lf.AbstractLoadFlowParameters;
 import com.powsybl.openloadflow.lf.LoadFlowContext;
 import com.powsybl.openloadflow.lf.util.LfReports;
-import org.apache.commons.lang3.Range;
 import org.slf4j.Logger;
 
 import java.util.*;
@@ -119,6 +118,10 @@ public abstract class AbstractIncrementalPhaseControlOuterLoop<V extends Enum<V>
             var p = controlledSide == TwoSides.ONE ? getP1(controlledBranch) : getP2(controlledBranch);
             return calculateSensitivityFromA2S(controllerBranch, p);
         }
+
+        double calculateSensitivityFromA2P(LfBranch controllerBranch, TransformerPhaseControl phaseControl) {
+            return calculateSensitivityFromA2P(controllerBranch, phaseControl.getControlledBranch(), phaseControl.getControlledSide());
+        }
     }
 
     private static double getActivePower(TransformerPhaseControl phaseControl) {
@@ -156,13 +159,12 @@ public abstract class AbstractIncrementalPhaseControlOuterLoop<V extends Enum<V>
                                  IncrementalContextData contextData, IncrementalContextData.MismatchPrediction<TransformerPhaseControl> prediction,
                                  List<List<DiscreteControllerChange>> activePowerControlPstMoves) {
         LfBus bus1 = parallelPhaseControls.getFirst().getControllerBranch().getBus1();
+        List<LfBranch> branches = parallelPhaseControls.stream().map(TransformerPhaseControl::getControllerBranch).toList();
         // phase shift, from bus1 to the other bus, needed by each of them if applied to all of them
         List<Double> neededShifts = new ArrayList<>();
         for (TransformerPhaseControl phaseControl : parallelPhaseControls) {
-            double a2p = parallelPhaseControls.stream()
-                    .map(TransformerPhaseControl::getControllerBranch)
-                    .mapToDouble(branch -> getOrientation(branch, bus1)
-                            * sensitivityContext.calculateSensitivityFromA2P(branch, phaseControl.getControlledBranch(), phaseControl.getControlledSide()))
+            double a2p = branches.stream()
+                    .mapToDouble(branch -> getOrientation(branch, bus1) * sensitivityContext.calculateSensitivityFromA2P(branch, phaseControl))
                     .sum();
             double mismatch = prediction.getMismatch(phaseControl);
             if (Math.abs(mismatch) <= getHalfTargetDeadband(phaseControl) || Math.abs(a2p) <= SENSI_EPS) {
@@ -175,19 +177,16 @@ public abstract class AbstractIncrementalPhaseControlOuterLoop<V extends Enum<V>
         }
         double da = Math.toRadians(Collections.min(neededShifts, Comparator.comparingDouble(Math::abs)));
 
-        List<LfBranch> branches = parallelPhaseControls.stream().map(TransformerPhaseControl::getControllerBranch).toList();
         Map<LfBranch, Integer> oldTapPositions = new LinkedHashMap<>();
         branches.forEach(branch -> oldTapPositions.put(branch, branch.getPiModel().getTapPosition()));
 
         // the phase shift all of them can reach, given their tap steps, tap limits and allowed directions
-        double commonDa = shiftTogether(branches, bus1, da, contextData).values().stream()
-                .min(Comparator.comparingDouble(Math::abs)).orElseThrow();
+        double commonDa = Math.copySign(shift(branches, bus1, da, contextData).values().stream().mapToDouble(Math::abs).min().orElseThrow(), da);
         restoreTapPositions(oldTapPositions);
-        Map<LfBranch, Double> shifts = shiftTogether(branches, bus1, commonDa, contextData);
-        if (shifts.values().stream().noneMatch(shift -> shift == 0)
+        Map<LfBranch, Double> shifts = shift(branches, bus1, commonDa, contextData);
+        if (!shifts.containsValue(0d)
                 && prediction.applyIfImproved(parallelPhaseControls.getFirst(), phaseControl -> shifts.entrySet().stream()
-                    .mapToDouble(e -> getOrientation(e.getKey(), bus1) * Math.toDegrees(e.getValue())
-                            * sensitivityContext.calculateSensitivityFromA2P(e.getKey(), phaseControl.getControlledBranch(), phaseControl.getControlledSide()))
+                    .mapToDouble(e -> Math.toDegrees(e.getValue()) * sensitivityContext.calculateSensitivityFromA2P(e.getKey(), phaseControl))
                     .sum())) {
             activePowerControlPstMoves.add(acceptMoveTogether(oldTapPositions, contextData));
             return true;
@@ -197,16 +196,18 @@ public abstract class AbstractIncrementalPhaseControlOuterLoop<V extends Enum<V>
     }
 
     /**
-     * @return the phase shift done by each branch, from bus1 to the other bus, 0 if it has not moved
+     * Shift the branches by a phase shift given from bus1 to the other bus.
+     *
+     * @return the phase shift done by each branch, 0 if it has not moved
      */
-    private Map<LfBranch, Double> shiftTogether(List<LfBranch> branches, LfBus bus1, double da, IncrementalContextData contextData) {
+    private Map<LfBranch, Double> shift(List<LfBranch> branches, LfBus bus1, double da, IncrementalContextData contextData) {
         Map<LfBranch, Double> shifts = new LinkedHashMap<>();
         for (LfBranch branch : branches) {
             PiModel piModel = branch.getPiModel();
             double oldA1 = piModel.getA1();
-            boolean moved = piModel.updateTapPositionToReachNewA1(getOrientation(branch, bus1) * da, maxTapShift,
-                    contextData.getControllersContexts().get(branch.getId()).getAllowedDirection()).isPresent();
-            shifts.put(branch, moved ? getOrientation(branch, bus1) * (piModel.getA1() - oldA1) : 0d);
+            piModel.updateTapPositionToReachNewA1(getOrientation(branch, bus1) * da, maxTapShift,
+                    contextData.getControllersContexts().get(branch.getId()).getAllowedDirection());
+            shifts.put(branch, piModel.getA1() - oldA1);
         }
         return shifts;
     }
@@ -266,48 +267,47 @@ public abstract class AbstractIncrementalPhaseControlOuterLoop<V extends Enum<V>
         }
 
         for (TransformerPhaseControl phaseControl : prediction.sortByDecreasingExcess(phaseControls)) {
-            if (movedTogether.contains(phaseControl)) {
-                continue;
-            }
-            LfBranch controllerBranch = phaseControl.getControllerBranch();
-            LfBranch controlledBranch = phaseControl.getControlledBranch();
-            var controllerContext = contextData.getControllersContexts().get(controllerBranch.getId());
-            // includes the effect of the moves of the other phase shifters already decided in this outer loop iteration
-            double predictedMismatch = prediction.getMismatch(phaseControl);
-            double halfTargetDeadband = getHalfTargetDeadband(phaseControl);
-            if (Math.abs(predictedMismatch) > halfTargetDeadband) {
-                double a2p = sensitivityContext.calculateSensitivityFromA2P(controllerBranch, controlledBranch, phaseControl.getControlledSide());
-                if (Math.abs(a2p) > SENSI_EPS) {
-                    double da = Math.toRadians(predictedMismatch / a2p);
-                    logger.trace("Controlled branch '{}' active power is {} MW and predicted out of target value {} MW by {} MW (half deadband={} MW), a phase shift of {}° is required",
-                            controlledBranch.getId(), getActivePower(phaseControl) * PerUnit.SB, phaseControl.getTargetValue() * PerUnit.SB,
-                            predictedMismatch * PerUnit.SB, halfTargetDeadband * PerUnit.SB, Math.toDegrees(da));
-                    PiModel piModel = controllerBranch.getPiModel();
-
-                    int oldTapPosition = piModel.getTapPosition();
-                    double oldA1 = piModel.getA1();
-                    Range<Integer> tapPositionRange = piModel.getTapPositionRange();
-                    piModel.updateTapPositionToReachNewA1(da, maxTapShift, controllerContext.getAllowedDirection()).ifPresent(direction -> {
-                        double discreteDa = Math.toDegrees(piModel.getA1() - oldA1);
-                        if (prediction.applyIfImproved(phaseControl, otherPhaseControl -> discreteDa * sensitivityContext.calculateSensitivityFromA2P(controllerBranch,
-                                otherPhaseControl.getControlledBranch(), otherPhaseControl.getControlledSide()))) {
-                            controllerContext.updateAllowedDirection(direction);
-                        } else {
-                            logger.trace("Controller branch '{}' tap is not changed from {} to {} because it would increase controlled active power mismatches",
-                                    controllerBranch.getId(), oldTapPosition, piModel.getTapPosition());
-                            piModel.setTapPosition(oldTapPosition);
-                        }
-                    });
-
-                    if (piModel.getTapPosition() != oldTapPosition) {
-                        logger.debug("Controller branch '{}' change tap from {} to {} to reach active power target (full range: {})", controllerBranch.getId(),
-                                oldTapPosition, piModel.getTapPosition(), tapPositionRange);
-                        DiscreteControllerChange change = DiscreteControllerChange.ofTransformer(controllerBranch, oldTapPosition, piModel.getTapPosition());
-                        activePowerControlPstMoves.add(List.of(change));
-                    }
-                }
+            if (!movedTogether.contains(phaseControl)) {
+                moveAlone(phaseControl, sensitivityContext, contextData, prediction, activePowerControlPstMoves);
             }
         }
     }
 
+    private void moveAlone(TransformerPhaseControl phaseControl, AbstractSensitivityContext<V, E> sensitivityContext,
+                           IncrementalContextData contextData, IncrementalContextData.MismatchPrediction<TransformerPhaseControl> prediction,
+                           List<List<DiscreteControllerChange>> activePowerControlPstMoves) {
+        LfBranch controllerBranch = phaseControl.getControllerBranch();
+        // includes the effect of the moves of the other phase shifters already decided in this outer loop iteration
+        double predictedMismatch = prediction.getMismatch(phaseControl);
+        double halfTargetDeadband = getHalfTargetDeadband(phaseControl);
+        if (Math.abs(predictedMismatch) <= halfTargetDeadband) {
+            return;
+        }
+        double a2p = sensitivityContext.calculateSensitivityFromA2P(controllerBranch, phaseControl);
+        if (Math.abs(a2p) <= SENSI_EPS) {
+            return;
+        }
+        double da = Math.toRadians(predictedMismatch / a2p);
+        logger.trace("Controlled branch '{}' active power is {} MW and predicted out of target value {} MW by {} MW (half deadband={} MW), a phase shift of {}° is required",
+                phaseControl.getControlledBranch().getId(), getActivePower(phaseControl) * PerUnit.SB, phaseControl.getTargetValue() * PerUnit.SB,
+                predictedMismatch * PerUnit.SB, halfTargetDeadband * PerUnit.SB, Math.toDegrees(da));
+
+        var controllerContext = contextData.getControllersContexts().get(controllerBranch.getId());
+        PiModel piModel = controllerBranch.getPiModel();
+        int oldTapPosition = piModel.getTapPosition();
+        double oldA1 = piModel.getA1();
+        piModel.updateTapPositionToReachNewA1(da, maxTapShift, controllerContext.getAllowedDirection()).ifPresent(direction -> {
+            double discreteDa = Math.toDegrees(piModel.getA1() - oldA1);
+            if (prediction.applyIfImproved(phaseControl, otherPhaseControl -> discreteDa * sensitivityContext.calculateSensitivityFromA2P(controllerBranch, otherPhaseControl))) {
+                controllerContext.updateAllowedDirection(direction);
+                logger.debug("Controller branch '{}' change tap from {} to {} to reach active power target (full range: {})", controllerBranch.getId(),
+                        oldTapPosition, piModel.getTapPosition(), piModel.getTapPositionRange());
+                activePowerControlPstMoves.add(List.of(DiscreteControllerChange.ofTransformer(controllerBranch, oldTapPosition, piModel.getTapPosition())));
+            } else {
+                logger.trace("Controller branch '{}' tap is not changed from {} to {} because it would increase controlled active power mismatches",
+                        controllerBranch.getId(), oldTapPosition, piModel.getTapPosition());
+                piModel.setTapPosition(oldTapPosition);
+            }
+        });
+    }
 }
