@@ -535,12 +535,26 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
         loadTargetP = null;
     }
 
+    // A load without a model is entirely constant. With a model, only the zero-exponent
+    // term belongs in the bus target. The other terms are evaluated in the AC equations.
+    private static double getConstantActivePowerCoefficient(LfLoad load) {
+        return load.getLoadModel()
+                .map(model -> model.getExpTermP(0).map(LfLoadModel.ExpTerm::c).orElse(0d))
+                .orElse(1d);
+    }
+
+    private static double getConstantReactivePowerCoefficient(LfLoad load) {
+        return load.getLoadModel()
+                .map(model -> model.getExpTermQ(0).map(LfLoadModel.ExpTerm::c).orElse(0d))
+                .orElse(1d);
+    }
+
     @Override
     public double getLoadTargetP() {
         if (loadTargetP == null) {
             loadTargetP = 0.0;
             for (LfLoad load : loads) {
-                loadTargetP += load.getTargetP() * load.getLoadModel().flatMap(lm -> lm.getExpTermP(0).map(LfLoadModel.ExpTerm::c)).orElse(1d);
+                loadTargetP += load.getTargetP() * getConstantActivePowerCoefficient(load);
             }
         }
         return loadTargetP + getFictitiousInjectionTargetP();
@@ -563,7 +577,7 @@ public abstract class AbstractLfBus extends AbstractElement implements LfBus {
         if (loadTargetQ == null) {
             double sum = 0.0;
             for (LfLoad load : loads) {
-                sum += load.getTargetQ() * load.getLoadModel().flatMap(lm -> lm.getExpTermQ(0).map(LfLoadModel.ExpTerm::c)).orElse(1d);
+                sum += load.getTargetQ() * getConstantReactivePowerCoefficient(load);
             }
             loadTargetQ = sum;
         }

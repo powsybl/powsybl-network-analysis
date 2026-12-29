@@ -22,6 +22,8 @@ import com.powsybl.openloadflow.OpenLoadFlowProvider;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import static com.powsybl.na.test.LoadFlowAssert.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -78,8 +80,15 @@ class LoadModelTest {
         assertReactivePowerEquals(200, load.getTerminal());
     }
 
-    @Test
-    void expLoadModelTest() {
+    @ParameterizedTest
+    @CsvSource({
+        "0.8, 0.9, 144.775",
+        "2,   2,   144.885",
+        "2,   0,   144.749",
+        "0,   2,   144.824",
+        "0,   0,   144.684"
+    })
+    void expLoadModelTest(double np, double nq, double expectedV) {
         Network network = EurostagFactory.fix(EurostagTutorialExample1Factory.create());
         Load load = network.getLoad("LOAD");
         VoltageLevel vlload = network.getVoltageLevel("VLLOAD");
@@ -89,18 +98,28 @@ class LoadModelTest {
                 .setP0(50)
                 .setQ0(30)
                 .newExponentialModel()
-                    .setNp(0.8)
-                    .setNq(0.9)
+                    .setNp(np)
+                    .setNq(nq)
                 .add()
                 .add();
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertSame(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertVoltageEquals(141.692, expLoad.getTerminal().getBusView().getBus());
-        assertEquals(150, expLoad.getTerminal().getVoltageLevel().getNominalV(), 0);
-        assertActivePowerEquals(47.772, expLoad.getTerminal()); // < 50MW because v < vnom
-        assertReactivePowerEquals(28.5, expLoad.getTerminal()); // < 30MW because v < vnom
+        assertEquals(150, vlload.getNominalV(), 0);
+        var bus = expLoad.getTerminal().getBusView().getBus();
+        assertVoltageEquals(expectedV, bus);
+        double v = bus.getV() / vlload.getNominalV();
+        assertActivePowerEquals(expLoad.getP0() * Math.pow(v, np), expLoad.getTerminal());
+        assertReactivePowerEquals(expLoad.getQ0() * Math.pow(v, nq), expLoad.getTerminal());
         assertActivePowerEquals(600, load.getTerminal());
         assertReactivePowerEquals(200, load.getTerminal());
+        assertLoadBusPowerBalance(network);
+    }
+
+    private static void assertLoadBusPowerBalance(Network network) {
+        var secondary = network.getTwoWindingsTransformer("NHV2_NLOAD").getTerminal2();
+        var vl = network.getVoltageLevel("VLLOAD");
+        assertActivePowerEquals(-vl.getLoadStream().mapToDouble(l -> l.getTerminal().getP()).sum(), secondary);
+        assertReactivePowerEquals(-vl.getLoadStream().mapToDouble(l -> l.getTerminal().getQ()).sum(), secondary);
     }
 
     @Test
@@ -134,12 +153,13 @@ class LoadModelTest {
                 .add();
         LoadFlowResult result = loadFlowRunner.run(network, parameters);
         assertSame(LoadFlowResult.ComponentResult.Status.CONVERGED, result.getComponentResults().get(0).getStatus());
-        assertActivePowerEquals(47.369, zipLoad.getTerminal());
-        assertReactivePowerEquals(28.749, zipLoad.getTerminal());
-        assertActivePowerEquals(46.902, expLoad.getTerminal());
-        assertReactivePowerEquals(27.917, expLoad.getTerminal());
+        assertActivePowerEquals(48.116, zipLoad.getTerminal());
+        assertReactivePowerEquals(29.107, zipLoad.getTerminal());
+        assertActivePowerEquals(47.800, expLoad.getTerminal());
+        assertReactivePowerEquals(28.519, expLoad.getTerminal());
         assertActivePowerEquals(600, load.getTerminal());
         assertReactivePowerEquals(200, load.getTerminal());
+        assertLoadBusPowerBalance(network);
     }
 
     @Test
