@@ -31,8 +31,32 @@ public class PreContingencyNetworkResult extends AbstractNetworkResult {
     private final Map<String, BusResult> busResults = new LinkedHashMap<>();
     private final Map<String, ThreeWindingsTransformerResult> threeWindingsTransformerResults = new LinkedHashMap<>();
 
+    /**
+     * All the phase shifters of the network, disabled or not: searching for them among all the branches is slow, so it is only
+     * done once, and not after each contingency.
+     */
+    private final List<LfBranch> phaseShifters;
+
+    /**
+     * The branches monitored after all the contingencies: as for phase shifters, searching for them is only done once.
+     */
+    private final List<LfBranch> allStateMonitoredBranches;
+
     public PreContingencyNetworkResult(LfNetwork network, StateMonitorIndex monitorIndex, boolean createResultExtension) {
         super(network, monitorIndex, createResultExtension);
+        phaseShifters = network.getBranches().stream()
+                .filter(LfBranch::hasPhaseControllerCapability)
+                .toList();
+        allStateMonitoredBranches = super.getMonitoredBranches(monitorIndex.getAllStateMonitor());
+    }
+
+    @Override
+    protected List<LfBranch> getMonitoredBranches(StateMonitor monitor) {
+        return monitor == monitorIndex.getAllStateMonitor() ? allStateMonitoredBranches : super.getMonitoredBranches(monitor);
+    }
+
+    List<LfBranch> getPhaseShifters() {
+        return phaseShifters;
     }
 
     protected void clear() {
@@ -57,9 +81,8 @@ public class PreContingencyNetworkResult extends AbstractNetworkResult {
 
     @Override
     protected void storeInitialPhaseTapChangerInfo() {
-        phaseTapChangerInfos = network.getBranches().stream()
+        phaseTapChangerInfos = phaseShifters.stream()
                 .filter(b -> !b.isDisabled())
-                .filter(LfBranch::hasPhaseControllerCapability)
                 .collect(Collectors.toMap(
                         Function.identity(),
                         b -> b.getPhaseTapChanger().orElseThrow().getTapPosition()));

@@ -30,17 +30,25 @@ public final class LfLegBranch extends AbstractImpedantLfBranch {
 
     private final Ref<ThreeWindingsTransformer.Leg> legRef;
 
+    // constant attributes of the IIDM leg, stored here because getting them for each branch result is slow
+    private final String id;
+    private final double nominalV;
+
     private LfLegBranch(LfNetwork network, LfBus bus1, LfBus bus0, PiModel piModel, ThreeWindingsTransformer twt, ThreeWindingsTransformer.Leg leg,
                         LfNetworkParameters parameters) {
         super(network, bus1, bus0, piModel, parameters);
         this.twtRef = Ref.create(twt, parameters.isCacheEnabled());
         this.legRef = Ref.create(leg, parameters.isCacheEnabled());
+        this.id = getId(leg.getSide(), twt.getId());
+        this.nominalV = leg.getTerminal().getVoltageLevel().getNominalV();
     }
 
     private LfLegBranch(LfLegBranch other, LfNetwork network, LfBus bus1, LfBus bus0) {
         super(other, network, bus1, bus0);
         this.twtRef = other.twtRef;
         this.legRef = other.legRef;
+        this.id = other.id;
+        this.nominalV = other.nominalV;
     }
 
     @Override
@@ -128,7 +136,7 @@ public final class LfLegBranch extends AbstractImpedantLfBranch {
 
     @Override
     public String getId() {
-        return getId(getTwt().getId(), getLeg().getSide().getNum());
+        return id;
     }
 
     @Override
@@ -240,9 +248,9 @@ public final class LfLegBranch extends AbstractImpedantLfBranch {
         LfLegBranch leg2 = (LfLegBranch) network.getBranchById(LfLegBranch.getId(threeWindingsTransformerId, 2));
         LfLegBranch leg3 = (LfLegBranch) network.getBranchById(LfLegBranch.getId(threeWindingsTransformerId, 3));
 
-        double i1Base = PerUnit.ib(leg1.legRef.get().getTerminal().getVoltageLevel().getNominalV());
-        double i2Base = PerUnit.ib(leg2.legRef.get().getTerminal().getVoltageLevel().getNominalV());
-        double i3Base = PerUnit.ib(leg3.legRef.get().getTerminal().getVoltageLevel().getNominalV());
+        double i1Base = PerUnit.ib(leg1.nominalV);
+        double i2Base = PerUnit.ib(leg2.nominalV);
+        double i3Base = PerUnit.ib(leg3.nominalV);
 
         LfBranchResults legBranchResults1 = branchFlows.getFlows(leg1);
         LfBranchResults legBranchResults2 = branchFlows.getFlows(leg2);
@@ -263,9 +271,9 @@ public final class LfLegBranch extends AbstractImpedantLfBranch {
 
         if (createResultExtension) {
             result.addExtension(OlfThreeWindingsTransformerResult.class, new OlfThreeWindingsTransformerResult(
-                    leg1.getV1() * leg1.legRef.get().getTerminal().getVoltageLevel().getNominalV(),
-                    leg2.getV1() * leg2.legRef.get().getTerminal().getVoltageLevel().getNominalV(),
-                    leg3.getV1() * leg3.legRef.get().getTerminal().getVoltageLevel().getNominalV(),
+                    leg1.getV1() * leg1.nominalV,
+                    leg2.getV1() * leg2.nominalV,
+                    leg3.getV1() * leg3.nominalV,
                     Math.toDegrees(leg1.getAngle1()),
                     Math.toDegrees(leg2.getAngle1()),
                     Math.toDegrees(leg3.getAngle1())));

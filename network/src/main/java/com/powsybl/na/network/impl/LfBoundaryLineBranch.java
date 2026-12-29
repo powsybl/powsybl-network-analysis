@@ -29,15 +29,23 @@ public class LfBoundaryLineBranch extends AbstractImpedantLfBranch {
 
     private final Ref<BoundaryLine> boundaryLineRef;
 
+    // constant attributes of the IIDM boundary line, stored here because getting them for each branch result is slow
+    private final String id;
+    private final double nominalV;
+
     protected LfBoundaryLineBranch(LfNetwork network, LfBus bus1, LfBus bus2, PiModel piModel, BoundaryLine boundaryLine,
                                    LfNetworkParameters parameters) {
         super(network, bus1, bus2, piModel, parameters);
         this.boundaryLineRef = Ref.create(boundaryLine, parameters.isCacheEnabled());
+        this.id = boundaryLine.getId();
+        this.nominalV = boundaryLine.getTerminal().getVoltageLevel().getNominalV();
     }
 
     private LfBoundaryLineBranch(LfBoundaryLineBranch other, LfNetwork network, LfBus bus1, LfBus bus2) {
         super(other, network, bus1, bus2);
         this.boundaryLineRef = other.boundaryLineRef;
+        this.id = other.id;
+        this.nominalV = other.nominalV;
     }
 
     @Override
@@ -72,7 +80,7 @@ public class LfBoundaryLineBranch extends AbstractImpedantLfBranch {
 
     @Override
     public String getId() {
-        return getBoundaryLine().getId();
+        return id;
     }
 
     @Override
@@ -95,7 +103,7 @@ public class LfBoundaryLineBranch extends AbstractImpedantLfBranch {
                                                  boolean createExtension, NetworkStateBranchFlows branchFlows) {
         // in a security analysis, we don't have any way to monitor the flows at boundary side. So in the branch result,
         // we follow the convention side 1 for network side and side 2 for boundary side.
-        double currentScale = PerUnit.ib(getBoundaryLine().getTerminal().getVoltageLevel().getNominalV());
+        double currentScale = PerUnit.ib(nominalV);
         return List.of(buildBranchResult(branchFlows, currentScale, currentScale, Double.NaN, Double.NaN));
     }
 
