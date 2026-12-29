@@ -565,7 +565,8 @@ class OpenLoadFlowParametersTest {
                 "areaInterchangeControl=false, areaInterchangeControlAreaType=ControlArea, areaInterchangePMaxMismatch=2.0, voltageRemoteControlRobustMode=true, " +
                 "forceTargetQInReactiveLimits=false, disableInconsistentVoltageControls=false, extrapolateReactiveLimits=false, startWithFrozenACEmulation=false, " +
                 "generatorsWithZeroMwTargetAreNotStarted=true, incrementalShuntControlOuterLoopMaxSectionShift=3, fixVoltageTargets=false, acDcNetwork=false, " +
-                "allowNonLinearShuntZeroSection=true, networkVariantPoolSize=20, networkCacheScope=null)",
+                "allowNonLinearShuntZeroSection=true, networkVariantPoolSize=20, networkCacheScope=null, incrementalControlInteractionScope=ALL_CONTROLLED_ELEMENTS, " +
+                "incrementalPhaseShifterControlOuterLoopMaxTapShift=3)",
                 parameters.toString());
     }
 
@@ -671,6 +672,8 @@ class OpenLoadFlowParametersTest {
 
         e = assertThrows(IllegalArgumentException.class, () -> olfParameters.setIncrementalTransformerRatioTapControlOuterLoopMaxTapShift(0));
         assertEquals("Invalid value for parameter incrementalTransformerRatioTapControlOuterLoopMaxTapShift: 0", e.getMessage());
+        e = assertThrows(IllegalArgumentException.class, () -> olfParameters.setIncrementalPhaseShifterControlOuterLoopMaxTapShift(0));
+        assertEquals("Invalid value for parameter incrementalPhaseShifterControlOuterLoopMaxTapShift: 0", e.getMessage());
 
         e = assertThrows(IllegalArgumentException.class, () -> olfParameters.setReactiveLimitsMaxPqPvSwitch(-1));
         assertEquals("Invalid value for parameter reactiveLimitsMaxPqPvSwitch: -1", e.getMessage());

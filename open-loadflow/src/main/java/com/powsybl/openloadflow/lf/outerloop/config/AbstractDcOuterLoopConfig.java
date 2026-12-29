@@ -45,9 +45,10 @@ public abstract class AbstractDcOuterLoopConfig implements DcOuterLoopConfig {
         return Optional.empty();
     }
 
-    protected static Optional<DcOuterLoop> createIncrementalPhaseControlOuterLoop(LoadFlowParameters parameters) {
+    protected static Optional<DcOuterLoop> createIncrementalPhaseControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt) {
         if (parameters.isPhaseShifterRegulationOn()) {
-            return Optional.of(new DcIncrementalPhaseControlOuterLoop());
+            return Optional.of(new DcIncrementalPhaseControlOuterLoop(parametersExt.getIncrementalPhaseShifterControlOuterLoopMaxTapShift(),
+                                                                  parametersExt.getIncrementalControlInteractionScope()));
         }
         return Optional.empty();
     }

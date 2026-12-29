@@ -745,7 +745,8 @@ class AcLoadFlowShuntTest {
         Bus b5 = network.getBusBreakerView().getBus("b5");
         parameters.setShuntCompensatorVoltageControlOn(true);
         parametersExt
-                .setShuntVoltageControlMode(OpenLoadFlowParameters.ShuntVoltageControlMode.INCREMENTAL_VOLTAGE_CONTROL);
+                .setShuntVoltageControlMode(OpenLoadFlowParameters.ShuntVoltageControlMode.INCREMENTAL_VOLTAGE_CONTROL)
+                .setIncrementalControlInteractionScope(OpenLoadFlowParameters.IncrementalControlInteractionScope.ALL_CONTROLLED_ELEMENTS);
 
         // no shunt on voltage control
         s4.getVoltageRegulation().setRegulating(false);
@@ -775,6 +776,104 @@ class AcLoadFlowShuntTest {
         result = loadFlowRunner.run(network, network.getVariantManager().getWorkingVariantId(),
                 LoadFlowRunParameters.getDefault().setParameters(parameters).setReportNode(reportNode));
         assertTrue(result.isFullyConverged());
+        assertEquals(9, s4.getSolvedSectionCount()); // moved
+        assertVoltageEquals(409.660230, b4); // at target within deadband (410 kV +/- 2 kV)
+        assertEquals(7, s5.getSolvedSectionCount()); // moved
+        assertVoltageEquals(409.249130, b5); // at target within deadband (410 kV +/- 2 kV)
+
+        LoadFlowAssert.assertTxtReportEquals("""
+                + Test Report
+                   + Load flow on network 'twinShuntCompensators'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 5 buses and 4 branches
+                            Network balance: active generation=200 MW, active load=200 MW, reactive generation=0 MVar, reactive load=20 MVar
+                            Angle reference bus: b2_vl_0
+                            Slack bus: b2_vl_0
+                         Voltage initialization with method Uniform Values
+                         Outer loop DistributedSlack
+                         Outer loop ReactiveLimits
+                         + Outer loop IncrementalShuntVoltageControl
+                            + Outer loop iteration 1
+                               + 2 shunts changed section
+                                  Shunt s4 changed section from 0 to 3
+                                  Shunt s5 changed section from 0 to 3
+                            + Outer loop iteration 2
+                               + 2 shunts changed section
+                                  Shunt s4 changed section from 3 to 6
+                                  Shunt s5 changed section from 3 to 6
+                            + Outer loop iteration 3
+                               + 2 shunts changed section
+                                  Shunt s4 changed section from 6 to 9
+                                  Shunt s5 changed section from 6 to 7
+                         Outer loop DistributedSlack
+                         Outer loop ReactiveLimits
+                         AC load flow completed successfully (solverStatus=CONVERGED, outerloopStatus=STABLE)
+                """, reportNode);
+
+        // ---------------------------
+        // Test without any limitation on max section shift per outerloop
+        OpenLoadFlowParameters.get(parameters).setIncrementalShuntControlOuterLoopMaxSectionShift(50);
+        reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(PowsyblOpenLoadFlowReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        result = loadFlowRunner.run(network, network.getVariantManager().getWorkingVariantId(),
+                LoadFlowRunParameters.getDefault().setParameters(parameters).setReportNode(reportNode));
+        assertTrue(result.isFullyConverged());
+        // Shunts moves account for the contribution of the other shunt nearby, so that they do not overshoot:
+        // first shunt alone brings both buses to target.
+        assertEquals(15, s4.getSolvedSectionCount()); // moved
+        assertEquals(1, s5.getSolvedSectionCount()); // moved
+        assertVoltageEquals(410.961783, b4); // at target within deadband (410 kV +/- 2 kV)
+        assertVoltageEquals(408.083612, b5); // at target within deadband (410 kV +/- 2 kV)
+
+        LoadFlowAssert.assertTxtReportEquals("""
+                + Test Report
+                   + Load flow on network 'twinShuntCompensators'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 5 buses and 4 branches
+                            Network balance: active generation=200 MW, active load=200 MW, reactive generation=0 MVar, reactive load=20 MVar
+                            Angle reference bus: b2_vl_0
+                            Slack bus: b2_vl_0
+                         Voltage initialization with method Uniform Values
+                         Outer loop DistributedSlack
+                         Outer loop ReactiveLimits
+                         + Outer loop IncrementalShuntVoltageControl
+                            + Outer loop iteration 1
+                               + 2 shunts changed section
+                                  Shunt s4 changed section from 0 to 16
+                                  Shunt s5 changed section from 0 to 1
+                            + Outer loop iteration 2
+                               + 1 shunts changed section
+                                  Shunt s4 changed section from 16 to 15
+                         Outer loop DistributedSlack
+                         Outer loop ReactiveLimits
+                         AC load flow completed successfully (solverStatus=CONVERGED, outerloopStatus=STABLE)
+                """, reportNode);
+    }
+
+    @Test
+    void testMaxSectionShiftSameControlledElementInteractionScope() throws IOException {
+        network = ShuntNetworkFactory.createTwinShuntCompensators();
+        ShuntCompensator s4 = network.getShuntCompensator("s4");
+        ShuntCompensator s5 = network.getShuntCompensator("s5");
+        Bus b4 = network.getBusBreakerView().getBus("b4");
+        Bus b5 = network.getBusBreakerView().getBus("b5");
+        parameters.setShuntCompensatorVoltageControlOn(true);
+        parametersExt.setShuntVoltageControlMode(OpenLoadFlowParameters.ShuntVoltageControlMode.INCREMENTAL_VOLTAGE_CONTROL)
+                .setIncrementalControlInteractionScope(OpenLoadFlowParameters.IncrementalControlInteractionScope.SAME_CONTROLLED_ELEMENT);
+
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(PowsyblOpenLoadFlowReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        LoadFlowResult result = loadFlowRunner.run(network, network.getVariantManager().getWorkingVariantId(),
+                LoadFlowRunParameters.getDefault().setParameters(parameters).setReportNode(reportNode));
+        assertTrue(result.isFullyConverged());
+        // each shunt does not account for the contribution of the other shunt nearby: both overshoot to 9 sections
+        // before coming back to 8 sections
         assertEquals(8, s4.getSolvedSectionCount()); // moved
         assertVoltageEquals(409.45348, b4); // at target within deadband (410 kV +/- 2 kV)
         assertEquals(8, s5.getSolvedSectionCount()); // moved

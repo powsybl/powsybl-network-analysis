@@ -103,7 +103,9 @@
         "acDcNetwork" : false,
         "allowNonLinearShuntZeroSection" : true,
         "networkVariantPoolSize" : 20,
-        "networkCacheScope" : null
+        "networkCacheScope" : null,
+        "incrementalControlInteractionScope" : "ALL_CONTROLLED_ELEMENTS",
+        "incrementalPhaseShifterControlOuterLoopMaxTapShift" : 3
       }
     }
   },

@@ -432,6 +432,23 @@ The default value is `NONE`.
 Maximum number of iterations for the AC solver outer loop.<br>
 The default value is `20` and it must be greater or equal to `1`.
 
+(param-lf-incremental-control-interaction-scope)=
+#### incrementalControlInteractionScope
+Interactions between controllers accounted for by the incremental outer loops when deciding controller moves
+(see [combined influence of controllers](../detailed_models_description/outerloops.md#combined-influence-of-controllers)),
+for phase shifters in active power control mode ([`phaseShifterControlMode`](#phaseshiftercontrolmode) set to `INCREMENTAL`, or DC load flow),
+shunt compensators ([`shuntVoltageControlMode`](#shuntvoltagecontrolmode) set to `INCREMENTAL_VOLTAGE_CONTROL`)
+and transformer voltage control ([`transformerVoltageControlMode`](#transformervoltagecontrolmode) set to `INCREMENTAL_VOLTAGE_CONTROL`):
+- `ALL_CONTROLLED_ELEMENTS`: the moves decided in an outer loop iteration are predicted on all the controlled elements of the outer loop,
+  and a move is accepted only if it reduces the overall mismatch exceeding the deadbands, i.e. summed over all of them. Controllers of nearby controlled
+  elements do not overshoot their targets together, but a controller may not reach its own target if this would worsen other
+  controlled elements too much.
+- `SAME_CONTROLLED_ELEMENT`: a move is only evaluated on its own controlled element, accounting only for the moves of the other
+  controllers of the same controlled bus (each phase shifter is considered alone). Each controller tries to reach its own target, but controllers of nearby controlled
+  elements may overshoot their targets together and oscillate.
+
+The default value is `ALL_CONTROLLED_ELEMENTS`.
+
 (param-lf-outer-loop-names)=
 #### outerLoopNames
 
@@ -475,10 +492,19 @@ And for DC load flow:
 
 ### PhaseControl
 
+(param-lf-incremental-phase-shifter-control-outer-loop-max-tap-shift)=
+#### incrementalPhaseShifterControlOuterLoopMaxTapShift
+Maximum number of tap position change of a phase shifter during a single iteration of the incremental phase shifter control outer loop,
+in active power control and in current limiter modes.
+Applies when PowSyBl Core [`phaseShifterRegulationOn`](inv:powsyblcore:*:*:#param-lf-phase-shifter-regulation-on) LoadFlow Parameter is set to `true`,
+and, for AC load flow, when [`phaseShifterControlMode`](#phaseshiftercontrolmode) is set to `INCREMENTAL`.<br>
+The default value is `3`.
+
 (param-lf-phase-shifter-control-mode)=
 #### phaseShifterControlMode
 - `CONTINUOUS_WITH_DISCRETISATION`: phase shifter control is solved by the AC solver inner-loop.
-- `INCREMENTAL`: phase shifter control is solved in the outer-loop
+- `INCREMENTAL`: phase shifter control is solved in the outer-loop.
+  This mode can be further configured with parameter [`incrementalPhaseShifterControlOuterLoopMaxTapShift`](#incrementalphaseshiftercontrolouterloopmaxtapshift)
 
 The default value is `CONTINUOUS_WITH_DISCRETISATION`.
 

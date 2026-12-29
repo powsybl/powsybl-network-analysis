@@ -331,6 +331,14 @@ public final class LfReports {
                 .add();
     }
 
+    public static ReportNode reportParallelPstsMovedTogether(ReportNode reportNode, int numOfParallelPstsMovedTogether) {
+        return reportNode.newReportNode()
+                .withMessageTemplate("olf.parallelPstsMovedTogether")
+                .withUntypedValue("numOfParallelPstsMovedTogether", numOfParallelPstsMovedTogether)
+                .withSeverity(TypedValue.TRACE_SEVERITY)
+                .add();
+    }
+
     public static void reportTransformerControlBusesOutsideDeadband(ReportNode reportNode, int numTransformerControlBusesOutsideDeadband) {
         reportNode.newReportNode()
                 .withMessageTemplate("olf.transformerControlBusesOutsideDeadband")

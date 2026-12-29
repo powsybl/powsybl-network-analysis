@@ -17,6 +17,7 @@ import com.powsybl.na.equations.JacobianMatrix;
 import com.powsybl.na.equations.ac.AcEquationType;
 import com.powsybl.na.equations.ac.AcVariableType;
 import com.powsybl.na.network.*;
+import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.ac.AcLoadFlowContext;
 import com.powsybl.openloadflow.ac.AcLoadFlowParameters;
 import com.powsybl.openloadflow.ac.AcOuterLoopContext;
@@ -40,7 +41,12 @@ public class AcIncrementalPhaseControlOuterLoop
         implements AcOuterLoop {
 
     public AcIncrementalPhaseControlOuterLoop() {
-        super(LoggerFactory.getLogger(AcIncrementalPhaseControlOuterLoop.class));
+        this(OpenLoadFlowParameters.INCREMENTAL_PHASE_SHIFTER_CONTROL_OUTER_LOOP_MAX_TAP_SHIFT_DEFAULT_VALUE,
+             OpenLoadFlowParameters.INCREMENTAL_CONTROL_INTERACTION_SCOPE_DEFAULT_VALUE);
+    }
+
+    public AcIncrementalPhaseControlOuterLoop(int maxTapShift, OpenLoadFlowParameters.IncrementalControlInteractionScope interactionScope) {
+        super(LoggerFactory.getLogger(AcIncrementalPhaseControlOuterLoop.class), maxTapShift, interactionScope);
     }
 
     @Override
@@ -113,7 +119,7 @@ public class AcIncrementalPhaseControlOuterLoop
                     int oldTapPosition = piModel.getTapPosition();
                     double oldA1 = piModel.getA1();
                     Range<Integer> tapPositionRange = piModel.getTapPositionRange();
-                    piModel.updateTapPositionToExceedNewA1(da, MAX_TAP_SHIFT, controllerContext.getAllowedDirection())
+                    piModel.updateTapPositionToExceedNewA1(da, maxTapShift, controllerContext.getAllowedDirection())
                             .ifPresent(controllerContext::updateAllowedDirection);
 
                     if (piModel.getTapPosition() != oldTapPosition) {
@@ -204,25 +210,24 @@ public class AcIncrementalPhaseControlOuterLoop
 
         // for detailed reports
         final List<DiscreteControllerChange> currentLimiterPstsThatChangedTap = new ArrayList<>();
-        final List<DiscreteControllerChange> activePowerControlPstsThatChangedTap = new ArrayList<>();
+        final List<List<DiscreteControllerChange>> activePowerControlPstMoves = new ArrayList<>();
         if (!currentLimiterPhaseControls.isEmpty()) {
             checkCurrentLimiterPhaseControls(sensitivityContext, contextData, currentLimiterPhaseControls, currentLimiterPstsThatChangedTap);
         }
 
         if (!activePowerControlPhaseControls.isEmpty()) {
-            checkActivePowerControlPhaseControls(sensitivityContext, contextData, activePowerControlPhaseControls, activePowerControlPstsThatChangedTap);
+            checkActivePowerControlPhaseControls(sensitivityContext, contextData, activePowerControlPhaseControls, activePowerControlPstMoves);
         }
 
-        if (!currentLimiterPstsThatChangedTap.isEmpty() || !activePowerControlPstsThatChangedTap.isEmpty()) {
+        if (!currentLimiterPstsThatChangedTap.isEmpty() || !activePowerControlPstMoves.isEmpty()) {
             status = OuterLoopStatus.UNSTABLE;
             ReportNode iterationReportNode = LfReports.createOuterLoopIterationReporter(reportNode, context.getOuterLoopTotalIterations() + 1);
             if (!currentLimiterPstsThatChangedTap.isEmpty()) {
                 ReportNode summary = LfReports.reportCurrentLimiterPstsChangedTaps(iterationReportNode, currentLimiterPstsThatChangedTap.size());
                 currentLimiterPstsThatChangedTap.forEach(change -> LfReports.reportTransformerControlChangedTapsDetail(summary, change));
             }
-            if (!activePowerControlPstsThatChangedTap.isEmpty()) {
-                ReportNode summary = LfReports.reportActivePowerControlPstsChangedTaps(iterationReportNode, activePowerControlPstsThatChangedTap.size());
-                activePowerControlPstsThatChangedTap.forEach(change -> LfReports.reportTransformerControlChangedTapsDetail(summary, change));
+            if (!activePowerControlPstMoves.isEmpty()) {
+                reportActivePowerControlPstMoves(iterationReportNode, activePowerControlPstMoves);
             }
         }
 

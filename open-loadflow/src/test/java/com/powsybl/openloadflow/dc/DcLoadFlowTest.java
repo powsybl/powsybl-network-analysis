@@ -28,12 +28,14 @@ import com.powsybl.na.test.networks.EurostagFactory;
 import com.powsybl.na.test.networks.FourBusNetworkFactory;
 import com.powsybl.na.test.networks.MultiAreaNetworkFactory;
 import com.powsybl.na.test.networks.NodeBreakerNetworkFactory;
+import com.powsybl.na.test.networks.PhaseControlFactory;
 import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.openloadflow.OpenLoadFlowProvider;
 import com.powsybl.openloadflow.lf.PowsyblOpenLoadFlowReportResourceBundle;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayInputStream;
@@ -447,6 +449,56 @@ class DcLoadFlowTest {
         assertEquals(-50, l2.getTerminal2().getP(), 0.01);
         assertEquals(50, ps1.getTerminal1().getP(), 0.01);
         assertEquals(-50, ps1.getTerminal2().getP(), 0.01);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "ALL_CONTROLLED_ELEMENTS, 10, 75.203", // only one phase shifter moves
+        "SAME_CONTROLLED_ELEMENT, 12, 100.405" // both move and overshoot
+    })
+    void outerLoopPhaseShiftersInSeriesTest(OpenLoadFlowParameters.IncrementalControlInteractionScope interactionScope, int ps2TapPosition, double p) {
+        // PS1 and PS2 are in series and control the same flow: initially 50 MW, target 76 MW (+/- 2 MW)
+        Network network = PhaseControlFactory.createWithTwoT2wtInSeriesActivePowerControl(76);
+        TwoWindingsTransformer ps1 = network.getTwoWindingsTransformer("PS1");
+        TwoWindingsTransformer ps2 = network.getTwoWindingsTransformer("PS2");
+        parameters.setPhaseShifterRegulationOn(true);
+        parametersExt.setIncrementalControlInteractionScope(interactionScope);
+        LoadFlowResult result = loadFlowRunner.run(network, parameters);
+        assertTrue(result.isFullyConverged());
+
+        assertEquals(12, ps1.getPhaseTapChanger().getSolvedTapPosition());
+        assertEquals(ps2TapPosition, ps2.getPhaseTapChanger().getSolvedTapPosition());
+        assertActivePowerEquals(p, ps1.getTerminal1());
+        assertActivePowerEquals(p, ps2.getTerminal1());
+    }
+
+    @Test
+    void outerLoopPhaseShiftersInParallelTest() throws IOException {
+        // PS1 and PS2 are identical and in parallel: moving only one worsens the other one, they have to be moved together
+        Network network = PhaseControlFactory.createWithTwoT2wtInParallelActivePowerControl(60);
+        TwoWindingsTransformer ps1 = network.getTwoWindingsTransformer("PS1");
+        TwoWindingsTransformer ps2 = network.getTwoWindingsTransformer("PS2");
+        parameters.setPhaseShifterRegulationOn(true);
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(PowsyblOpenLoadFlowReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        LoadFlowResult result = loadFlowRunner.run(network, new LoadFlowRunParameters().setParameters(parameters).setReportNode(reportNode));
+        assertTrue(result.isFullyConverged());
+
+        assertEquals(13, ps1.getPhaseTapChanger().getSolvedTapPosition());
+        assertEquals(13, ps2.getPhaseTapChanger().getSolvedTapPosition());
+        assertActivePowerEquals(56.755, ps1.getTerminal1());
+        assertActivePowerEquals(56.755, ps2.getTerminal1());
+        assertReportContainsMultiline("""
+                         + Outer loop IncrementalPhaseControl
+                            + Outer loop iteration 1
+                               + 2 active power control PST(s) changed taps
+                                  + 2 PSTs in parallel moved together
+                                     Transformer PS1 changed tap position from 10 to 13
+                                     Transformer PS2 changed tap position from 10 to 13
+                         DC load flow completed (solverSuccess=true, outerloopStatus=STABLE)
+                """, reportNode);
     }
 
     @Test

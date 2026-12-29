@@ -12,6 +12,7 @@ import com.powsybl.iidm.network.regulation.RegulationMode;
 import com.powsybl.iidm.network.test.PhaseShifterTestCaseFactory;
 
 import java.time.ZonedDateTime;
+import java.util.List;
 
 /**
  * @author Anne Tilloy {@literal <anne.tilloy@rte-france.com>}
@@ -539,6 +540,101 @@ public class PhaseControlFactory extends AbstractLoadFlowNetworkFactory {
                 .endStep()
                 .add();
         return network;
+    }
+
+    /**
+     * Same network as {@link #createWithTwoT2wtTwoLines()}, but with PS1 and PS2 in series both controlling their
+     * active power to the same target, with 1° phase shift steps from -10° to 10° (tap 10 is 0°).
+     */
+    public static Network createWithTwoT2wtInSeriesActivePowerControl(double targetP) {
+        Network network = createWithTwoT2wtTwoLines();
+        setActivePowerControl(network, targetP, 4, 1, 10);
+        return network;
+    }
+
+    /**
+     * Same network as {@link #createWithOneT2wtTwoLines()}, but with two identical phase shifters PS1 and PS2 in parallel,
+     * each controlling its own active power to the same target, with 0.5° phase shift steps from -5° to 5° (tap 10 is 0°).
+     */
+    public static Network createWithTwoT2wtInParallelActivePowerControl(double targetP) {
+        return createWithTwoT2wtInParallelActivePowerControl(targetP, false);
+    }
+
+    /**
+     * @param reversePs2 true to connect side 1 of PS2 to side 2 of PS1 and conversely, its target being then -targetP
+     */
+    public static Network createWithTwoT2wtInParallelActivePowerControl(double targetP, boolean reversePs2) {
+        Network network = createWithOneT2wtTwoLines();
+        network.getTwoWindingsTransformer("PS1").setX(50);
+        network.getSubstation("S1").newTwoWindingsTransformer()
+                .setId("PS2")
+                .setVoltageLevel1(reversePs2 ? "VL2" : "VL1")
+                .setBus1(reversePs2 ? "B2" : "B1")
+                .setVoltageLevel2(reversePs2 ? "VL1" : "VL2")
+                .setBus2(reversePs2 ? "B1" : "B2")
+                .setRatedU1(400)
+                .setRatedU2(400)
+                .setR(0)
+                .setX(50)
+                .add();
+        setActivePowerControl(network, targetP, 10, 0.5, 10);
+        if (reversePs2) {
+            network.getTwoWindingsTransformer("PS2").getPhaseTapChanger().setRegulationValue(-targetP);
+        }
+        return network;
+    }
+
+    /**
+     * Same network as {@link #createWithTwoT2wtInParallelActivePowerControl(double)}, but with little power flowing outside PS1
+     * and PS2, and with 2° phase shift steps from -60° to 60° (tap 30 is 0°).
+     */
+    public static Network createWithTwoT2wtInParallelAndHighImpedanceLinesActivePowerControl(double targetP) {
+        Network network = createWithTwoT2wtInParallelActivePowerControl(targetP);
+        network.getLine("L1").setX(4000);
+        network.getLine("L2").setX(4000);
+        setActivePowerControl(network, targetP, 80, 2, 30);
+        return network;
+    }
+
+    /**
+     * Same network as {@link #createWithTwoT2wtInParallelActivePowerControl(double)}, but PS2 has 0.2° phase shift steps
+     * from -6° to 6° (tap 30 is 0°).
+     */
+    public static Network createWithTwoT2wtInParallelAndDifferentTapStepsActivePowerControl(double targetP) {
+        Network network = createWithTwoT2wtInParallelActivePowerControl(targetP);
+        setActivePowerControl(network, List.of("PS2"), targetP, 10, 0.2, 30);
+        return network;
+    }
+
+    private static void setActivePowerControl(Network network, double targetP, double targetDeadband, double alphaStep, int neutralTap) {
+        setActivePowerControl(network, List.of("PS1", "PS2"), targetP, targetDeadband, alphaStep, neutralTap);
+    }
+
+    private static void setActivePowerControl(Network network, List<String> ids, double targetP, double targetDeadband, double alphaStep, int neutralTap) {
+        for (String id : ids) {
+            TwoWindingsTransformer ps = network.getTwoWindingsTransformer(id);
+            if (ps.hasPhaseTapChanger()) {
+                ps.getPhaseTapChanger().remove();
+            }
+            PhaseTapChangerAdder adder = ps.newPhaseTapChanger()
+                    .setTapPosition(neutralTap)
+                    .setRegulationTerminal(ps.getTerminal1())
+                    .setRegulationMode(PhaseTapChanger.RegulationMode.ACTIVE_POWER_CONTROL)
+                    .setRegulationValue(targetP)
+                    .setTargetDeadband(targetDeadband)
+                    .setRegulating(true);
+            for (int i = -neutralTap; i <= neutralTap; i++) {
+                adder.beginStep()
+                        .setAlpha(i * alphaStep)
+                        .setRho(1.0)
+                        .setR(0.0)
+                        .setX(0.0)
+                        .setG(0.0)
+                        .setB(0.0)
+                        .endStep();
+            }
+            adder.add();
+        }
     }
 
     /**
