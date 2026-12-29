@@ -104,6 +104,8 @@ class LfNetworkCopierTest {
                         p -> OpenLoadFlowParameters.create(p).setAreaInterchangeControl(true)),
                 new Case("transformerPhaseControl", createNetworkWithRegulatingPhaseControl(),
                         p -> p.setPhaseShifterRegulationOn(true)),
+                new Case("transformerRemotePhaseControl", createNetworkWithRemoteRegulatingPhaseControl(),
+                        p -> p.setPhaseShifterRegulationOn(true)),
                 new Case("transformerReactivePowerControl", createNetworkWithTransformerReactivePowerControl(),
                         p -> OpenLoadFlowParameters.create(p).setTransformerReactivePowerControl(true)),
                 new Case("remoteReactivePowerControl", ReactivePowerControlNetworkFactory.createWithGeneratorRemoteControl(),
@@ -204,6 +206,14 @@ class LfNetworkCopierTest {
                 .setTapPosition(1)
                 .setRegulationTerminal(t2wt.getTerminal1())
                 .setRegulationValue(83);
+        return network;
+    }
+
+    private static Network createNetworkWithRemoteRegulatingPhaseControl() {
+        Network network = createNetworkWithRegulatingPhaseControl();
+        network.getTwoWindingsTransformer("PS1").getPhaseTapChanger()
+                .setRegulationTerminal(network.getLine("L1").getTerminal1())
+                .setRegulationValue(17);
         return network;
     }
 

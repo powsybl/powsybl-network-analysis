@@ -46,7 +46,7 @@ public class TransformerPhaseControl extends Control implements LfCopyable<Trans
 
     @Override
     public TransformerPhaseControl copy(LfNetwork copyNetwork) {
-        LfBranch copiedController = copyNetwork.getBranchById(controlledBranch.getId());
+        LfBranch copiedController = copyNetwork.getBranchById(controllerBranch.getId());
         LfBranch copiedControlled = copyNetwork.getBranchById(controlledBranch.getId());
         return new TransformerPhaseControl(copiedController, copiedControlled,
                 controlledSide, mode, targetValue, targetDeadband, unit);
