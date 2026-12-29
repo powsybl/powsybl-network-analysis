@@ -34,8 +34,8 @@ public class LfDcLineImpl extends AbstractLfDcBranch {
     public LfDcBranch copy(LfNetwork copyNetwork) {
         return new LfDcLineImpl(this,
                 copyNetwork,
-                copyNetwork.getDcBusById(dcBus1.getId()),
-                copyNetwork.getDcBusById(dcBus2.getId()));
+                dcBus1 == null ? null : copyNetwork.getDcBusById(dcBus1.getId()),
+                dcBus2 == null ? null : copyNetwork.getDcBusById(dcBus2.getId()));
     }
 
     public static LfDcLineImpl create(DcLine dcLine, LfNetwork network, int numDCC, LfDcBus dcBus1, LfDcBus dcBus2,

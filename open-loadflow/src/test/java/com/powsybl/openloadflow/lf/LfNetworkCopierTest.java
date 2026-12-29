@@ -122,6 +122,10 @@ class LfNetworkCopierTest {
                         p -> OpenLoadFlowParameters.create(p).setAcDcNetwork(true)),
                 new Case("AcDcNetworkWithDcSwitchOnly", AcDcNetworkFactory.createAcDcNetworkWithDcSwitchOnly(1.0),
                         p -> OpenLoadFlowParameters.create(p).setAcDcNetwork(true)),
+                new Case("acDcDcLineDisconnectedSide1", createAcDcNetworkWithDisconnectedDcLine(TwoSides.ONE),
+                        p -> OpenLoadFlowParameters.create(p).setAcDcNetwork(true)),
+                new Case("acDcDcLineDisconnectedSide2", createAcDcNetworkWithDisconnectedDcLine(TwoSides.TWO),
+                        p -> OpenLoadFlowParameters.create(p).setAcDcNetwork(true)),
                 new Case("fixedCurrentLimits", EurostagFactory.fix(EurostagTutorialExample1Factory.createWithFixedCurrentLimits())),
                 new Case("asymmetrical", createAsymNetwork(),
                         p -> {
@@ -306,6 +310,12 @@ class LfNetworkCopierTest {
         // retain the switch operated by the overload management system, otherwise the system is dropped
         topoConfig.getSwitchesToOpen().add(network.getSwitch("br1"));
         return Pair.of(network, topoConfig);
+    }
+
+    private static Network createAcDcNetworkWithDisconnectedDcLine(TwoSides side) {
+        Network network = AcDcNetworkFactory.createAcDcNetworkTwoParallelDcLines();
+        network.getDcLine("dl34_bis").getDcTerminal(side).disconnect();
+        return network;
     }
 
     private static Network createAsymNetwork() {
