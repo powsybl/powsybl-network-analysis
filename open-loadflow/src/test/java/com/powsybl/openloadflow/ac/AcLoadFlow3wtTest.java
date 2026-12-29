@@ -25,6 +25,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import static com.powsybl.na.test.LoadFlowAssert.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
+ */
 @ExtendWith(ServiceParameterResolver.class)
 class AcLoadFlow3wtTest {
 

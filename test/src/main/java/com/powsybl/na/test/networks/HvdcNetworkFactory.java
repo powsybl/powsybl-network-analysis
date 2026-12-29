@@ -12,7 +12,7 @@ import com.powsybl.iidm.network.extensions.HvdcAngleDroopActivePowerControlAdder
 import com.powsybl.iidm.network.regulation.RegulationMode;
 
 /**
- * @author Gaël Macherel {@literal <gael.macherel@artelys.com>}
+ * @author Gaël Macherel {@literal <gael.macherel at artelys.com>}
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  * @author Anne Tilloy {@literal <anne.tilloy at rte-france.com>}
  */

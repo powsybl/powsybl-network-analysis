@@ -18,7 +18,7 @@ import com.powsybl.na.network.LfBus;
 import com.powsybl.na.network.TapPositionChange;
 
 /**
- * @author Pierre Arvy {@literal <pierre.arvy@artelys.com>}
+ * @author Pierre Arvy {@literal <pierre.arvy at artelys.com>}
  */
 public final class ComputedTapPositionChangeElement extends AbstractComputedElement implements ComputedElement {
 

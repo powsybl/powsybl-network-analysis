@@ -29,6 +29,10 @@ import java.io.IOException;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * @author Damien Jeandemange {@literal <damien.jeandemange at artelys.com>}
+ * @author Didier Vidal {@literal <didier.vidal_externe at rte-france.com>}
+ */
 @ExtendWith(ServiceParameterResolver.class)
 class FictitiousInjectionTest {
 

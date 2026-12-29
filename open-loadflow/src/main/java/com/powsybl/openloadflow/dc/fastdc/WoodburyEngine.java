@@ -31,8 +31,8 @@ import static com.powsybl.openloadflow.dc.DcLoadFlowEngine.solve;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
- * @author Gaël Macherel {@literal <gael.macherel@artelys.com>}
- * @author Pierre Arvy {@literal <pierre.arvy@artelys.com}
+ * @author Gaël Macherel {@literal <gael.macherel at artelys.com>}
+ * @author Pierre Arvy {@literal <pierre.arvy at artelys.com>}
  */
 public class WoodburyEngine {
 
