@@ -50,6 +50,7 @@ public class ExplicitAcOuterLoopConfig extends AbstractAcOuterLoopConfig {
         return switch (name) {
             case AbstractIncrementalPhaseControlOuterLoop.NAME -> createPhaseControlOuterLoop(parameters,
                                                                                                OpenLoadFlowParameters.PhaseShifterControlMode.INCREMENTAL,
+                                                                                               parametersExt.getIncrementalPhaseShifterControlOuterLoopMaxTapShift(),
                                                                                                parametersExt.getIncrementalControlInteractionScope());
             case DistributedSlackOuterLoop.NAME -> createDistributedSlackOuterLoop(parameters, parametersExt, loadFlowParametersOverride);
             case IncrementalShuntVoltageControlOuterLoop.NAME -> createShuntVoltageControlOuterLoop(parameters,
@@ -64,22 +65,27 @@ public class ExplicitAcOuterLoopConfig extends AbstractAcOuterLoopConfig {
                                                                                                                 parametersExt.getIncrementalControlInteractionScope());
             case MonitoringVoltageOuterLoop.NAME -> createMonitoringVoltageOuterLoop(parametersExt);
             case PhaseControlOuterLoop.NAME -> createPhaseControlOuterLoop(parameters,
-                                                                                  OpenLoadFlowParameters.PhaseShifterControlMode.CONTINUOUS_WITH_DISCRETISATION);
+                                                                                  OpenLoadFlowParameters.PhaseShifterControlMode.CONTINUOUS_WITH_DISCRETISATION,
+                                                                                  parametersExt.getIncrementalPhaseShifterControlOuterLoopMaxTapShift(),
+                                                                                  parametersExt.getIncrementalControlInteractionScope());
             case ReactiveLimitsOuterLoop.NAME -> createReactiveLimitsOuterLoop(parameters, parametersExt);
             case SecondaryVoltageControlOuterLoop.NAME -> createSecondaryVoltageControlOuterLoop(parametersExt);
             case ShuntVoltageControlOuterLoop.NAME -> createShuntVoltageControlOuterLoop(parameters,
                                                                                          OpenLoadFlowParameters.ShuntVoltageControlMode.WITH_GENERATOR_VOLTAGE_CONTROL,
-                                                                                         parametersExt.getIncrementalShuntControlOuterLoopMaxSectionShift());
+                                                                                         parametersExt.getIncrementalShuntControlOuterLoopMaxSectionShift(),
+                                                                                         parametersExt.getIncrementalControlInteractionScope());
             case SimpleTransformerVoltageControlOuterLoop.NAME -> createTransformerVoltageControlOuterLoop(parameters,
                                                                                                            parametersExt.isTransformerVoltageControlUseInitialTapPosition(),
                                                                                                            OpenLoadFlowParameters.TransformerVoltageControlMode.WITH_GENERATOR_VOLTAGE_CONTROL,
                                                                                                            parametersExt.getIncrementalTransformerRatioTapControlOuterLoopMaxTapShift(),
-                                                                                                           parametersExt.getGeneratorVoltageControlMinNominalVoltage());
+                                                                                                           parametersExt.getGeneratorVoltageControlMinNominalVoltage(),
+                                                                                                           parametersExt.getIncrementalControlInteractionScope());
             case TransformerVoltageControlOuterLoop.NAME -> createTransformerVoltageControlOuterLoop(parameters,
                                                                                                      parametersExt.isTransformerVoltageControlUseInitialTapPosition(),
                                                                                                      OpenLoadFlowParameters.TransformerVoltageControlMode.AFTER_GENERATOR_VOLTAGE_CONTROL,
                                                                                                      parametersExt.getIncrementalTransformerRatioTapControlOuterLoopMaxTapShift(),
-                                                                                                     parametersExt.getGeneratorVoltageControlMinNominalVoltage());
+                                                                                                     parametersExt.getGeneratorVoltageControlMinNominalVoltage(),
+                                                                                                     parametersExt.getIncrementalControlInteractionScope());
             case AutomationSystemOuterLoop.NAME -> createAutomationSystemOuterLoop(parametersExt);
             case IncrementalTransformerReactivePowerControlOuterLoop.NAME -> createTransformerReactivePowerControlOuterLoop(parametersExt);
             case AbstractAreaInterchangeControlOuterLoop.NAME -> createAreaInterchangeControlOuterLoop(parameters, parametersExt, loadFlowParametersOverride);

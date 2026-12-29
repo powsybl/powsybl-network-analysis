@@ -492,7 +492,46 @@ class DcLoadFlowTest {
     }
 
     @Test
-    void outerLoopPhaseShiftersInSeriesSameControlledElementInteractionScopeTest() {
+    void outerLoopPhaseShiftersInParallelTest() throws IOException {
+        // PS1 and PS2 are identical and in parallel: moving only one worsens the other one, they have to be moved together
+        Network network = PhaseControlFactory.createWithTwoT2wtInParallelActivePowerControl(60);
+        TwoWindingsTransformer ps1 = network.getTwoWindingsTransformer("PS1");
+        TwoWindingsTransformer ps2 = network.getTwoWindingsTransformer("PS2");
+        parameters.setPhaseShifterRegulationOn(true);
+        parametersExt.setIncrementalControlInteractionScope(OpenLoadFlowParameters.IncrementalControlInteractionScope.ALL_CONTROLLED_ELEMENTS);
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(PowsyblOpenLoadFlowReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        LoadFlowResult result = loadFlowRunner.run(network, new LoadFlowRunParameters().setParameters(parameters).setReportNode(reportNode));
+        assertTrue(result.isFullyConverged());
+
+        assertEquals(13, ps1.getPhaseTapChanger().getSolvedTapPosition());
+        assertEquals(13, ps2.getPhaseTapChanger().getSolvedTapPosition());
+        assertActivePowerEquals(56.755, ps1.getTerminal1());
+        assertActivePowerEquals(56.755, ps2.getTerminal1());
+
+        assertTxtReportEquals("""
+                + Test Report
+                   + Load flow on network 'phaseShifterTestCase'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 2 buses and 4 branches
+                            Network balance: active generation=100 MW, active load=100 MW, reactive generation=0 MVar, reactive load=50 MVar
+                            Angle reference bus: VL1_0
+                            Slack bus: VL1_0
+                         + Outer loop IncrementalPhaseControl
+                            + Outer loop iteration 1
+                               + 2 active power control PST(s) changed taps
+                                  + 2 PSTs in parallel moved together
+                                     Transformer PS1 changed tap position from 10 to 13
+                                     Transformer PS2 changed tap position from 10 to 13
+                         DC load flow completed (solverSuccess=true, outerloopStatus=STABLE)
+                """, reportNode);
+    }
+
+    @Test
+    void outerLoopPhaseShiftersInSeriesSameControlledElementInteractionScopeTest() throws IOException {
         // PS1 and PS2 are in series and control the same flow: initially 50 MW, target 76 MW (+/- 2 MW)
         Network network = PhaseControlFactory.createWithTwoT2wtInSeriesActivePowerControl(76);
         TwoWindingsTransformer ps1 = network.getTwoWindingsTransformer("PS1");
@@ -500,14 +539,52 @@ class DcLoadFlowTest {
         parameters.setPhaseShifterRegulationOn(true);
         parametersExt.setIncrementalControlInteractionScope(OpenLoadFlowParameters.IncrementalControlInteractionScope.SAME_CONTROLLED_ELEMENT);
 
-        LoadFlowResult result = loadFlowRunner.run(network, parameters);
+        ReportNode reportNode = ReportNode.newRootReportNode()
+                .withResourceBundles(PowsyblOpenLoadFlowReportResourceBundle.BASE_NAME, PowsyblTestReportResourceBundle.TEST_BASE_NAME)
+                .withMessageTemplate("testReport")
+                .build();
+        LoadFlowResult result = loadFlowRunner.run(network, new LoadFlowRunParameters().setParameters(parameters).setReportNode(reportNode));
         assertTrue(result.isFullyConverged());
 
-        // each phase shifter does not account for the influence of the other one: both move and overshoot
+        // each phase shifter does not account for the influence of the other one: both move and overshoot, then oscillate
+        // until the maximum number of direction changes is reached
         assertEquals(12, ps1.getPhaseTapChanger().getSolvedTapPosition());
         assertEquals(12, ps2.getPhaseTapChanger().getSolvedTapPosition());
         assertActivePowerEquals(100.405, ps1.getTerminal1());
         assertActivePowerEquals(100.405, ps2.getTerminal1());
+
+        assertTxtReportEquals("""
+                + Test Report
+                   + Load flow on network 'two-phase-tap-changers-test'
+                      + Network CC0 SC0
+                         + Network info
+                            Network has 3 buses and 4 branches
+                            Network balance: active generation=100 MW, active load=100 MW, reactive generation=0 MVar, reactive load=50 MVar
+                            Angle reference bus: VL1_0
+                            Slack bus: VL1_0
+                         + Outer loop IncrementalPhaseControl
+                            + Outer loop iteration 1
+                               + 2 active power control PST(s) changed taps
+                                  Transformer PS1 changed tap position from 10 to 12
+                                  Transformer PS2 changed tap position from 10 to 12
+                            + Outer loop iteration 2
+                               + 2 active power control PST(s) changed taps
+                                  Transformer PS1 changed tap position from 12 to 10
+                                  Transformer PS2 changed tap position from 12 to 10
+                            + Outer loop iteration 3
+                               + 2 active power control PST(s) changed taps
+                                  Transformer PS1 changed tap position from 10 to 12
+                                  Transformer PS2 changed tap position from 10 to 12
+                            + Outer loop iteration 4
+                               + 2 active power control PST(s) changed taps
+                                  Transformer PS1 changed tap position from 12 to 10
+                                  Transformer PS2 changed tap position from 12 to 10
+                            + Outer loop iteration 5
+                               + 2 active power control PST(s) changed taps
+                                  Transformer PS1 changed tap position from 10 to 12
+                                  Transformer PS2 changed tap position from 10 to 12
+                         DC load flow completed (solverSuccess=true, outerloopStatus=STABLE)
+                """, reportNode);
     }
 
     @Test

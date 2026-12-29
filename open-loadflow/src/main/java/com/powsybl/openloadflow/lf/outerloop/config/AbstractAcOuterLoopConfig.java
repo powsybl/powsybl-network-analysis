@@ -121,15 +121,6 @@ public abstract class AbstractAcOuterLoopConfig implements AcOuterLoopConfig {
                                                                                     boolean useInitialTapPosition,
                                                                                     OpenLoadFlowParameters.TransformerVoltageControlMode controlMode,
                                                                                     int incrementalTransformerVoltageControlOuterLoopMaxTapShift,
-                                                                                    double generatorVoltageControlMinNominalVoltage) {
-        return createTransformerVoltageControlOuterLoop(parameters, useInitialTapPosition, controlMode, incrementalTransformerVoltageControlOuterLoopMaxTapShift,
-                                                        generatorVoltageControlMinNominalVoltage, OpenLoadFlowParameters.INCREMENTAL_CONTROL_INTERACTION_SCOPE_DEFAULT_VALUE);
-    }
-
-    protected static Optional<AcOuterLoop> createTransformerVoltageControlOuterLoop(LoadFlowParameters parameters,
-                                                                                    boolean useInitialTapPosition,
-                                                                                    OpenLoadFlowParameters.TransformerVoltageControlMode controlMode,
-                                                                                    int incrementalTransformerVoltageControlOuterLoopMaxTapShift,
                                                                                     double generatorVoltageControlMinNominalVoltage,
                                                                                     OpenLoadFlowParameters.IncrementalControlInteractionScope incrementalControlInteractionScope) {
         if (parameters.isTransformerVoltageControlOn()) {
@@ -160,10 +151,6 @@ public abstract class AbstractAcOuterLoopConfig implements AcOuterLoopConfig {
         return Optional.empty();
     }
 
-    protected static Optional<AcOuterLoop> createShuntVoltageControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters.ShuntVoltageControlMode controlMode, int maxSectionShift) {
-        return createShuntVoltageControlOuterLoop(parameters, controlMode, maxSectionShift, OpenLoadFlowParameters.INCREMENTAL_CONTROL_INTERACTION_SCOPE_DEFAULT_VALUE);
-    }
-
     protected static Optional<AcOuterLoop> createShuntVoltageControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters.ShuntVoltageControlMode controlMode, int maxSectionShift,
                                                                               OpenLoadFlowParameters.IncrementalControlInteractionScope incrementalControlInteractionScope) {
         if (parameters.isShuntCompensatorVoltageControlOn()) {
@@ -181,16 +168,12 @@ public abstract class AbstractAcOuterLoopConfig implements AcOuterLoopConfig {
                                                   parametersExt.getIncrementalControlInteractionScope());
     }
 
-    protected static Optional<AcOuterLoop> createPhaseControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters.PhaseShifterControlMode controlMode) {
-        return createPhaseControlOuterLoop(parameters, controlMode, OpenLoadFlowParameters.INCREMENTAL_CONTROL_INTERACTION_SCOPE_DEFAULT_VALUE);
-    }
-
-    protected static Optional<AcOuterLoop> createPhaseControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters.PhaseShifterControlMode controlMode,
+    protected static Optional<AcOuterLoop> createPhaseControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters.PhaseShifterControlMode controlMode, int maxTapShift,
                                                                        OpenLoadFlowParameters.IncrementalControlInteractionScope incrementalControlInteractionScope) {
         if (parameters.isPhaseShifterRegulationOn()) {
             AcOuterLoop outerLoop = switch (controlMode) {
                 case CONTINUOUS_WITH_DISCRETISATION -> new PhaseControlOuterLoop();
-                case INCREMENTAL -> new AcIncrementalPhaseControlOuterLoop(incrementalControlInteractionScope);
+                case INCREMENTAL -> new AcIncrementalPhaseControlOuterLoop(maxTapShift, incrementalControlInteractionScope);
             };
             return Optional.of(outerLoop);
         }
@@ -198,7 +181,8 @@ public abstract class AbstractAcOuterLoopConfig implements AcOuterLoopConfig {
     }
 
     protected static Optional<AcOuterLoop> createPhaseControlOuterLoop(LoadFlowParameters parameters, OpenLoadFlowParameters parametersExt) {
-        return createPhaseControlOuterLoop(parameters, parametersExt.getPhaseShifterControlMode(), parametersExt.getIncrementalControlInteractionScope());
+        return createPhaseControlOuterLoop(parameters, parametersExt.getPhaseShifterControlMode(), parametersExt.getIncrementalPhaseShifterControlOuterLoopMaxTapShift(),
+                                           parametersExt.getIncrementalControlInteractionScope());
     }
 
     protected static Optional<AcOuterLoop> createAutomationSystemOuterLoop(OpenLoadFlowParameters parametersExt) {

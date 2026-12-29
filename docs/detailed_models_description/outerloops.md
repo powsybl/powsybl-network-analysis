@@ -119,13 +119,16 @@ The `IncrementalPhaseControl` outer loop adjusts phase tap changers step by step
 [parameter `phaseShifterRegulationOn`](inv:powsyblcore:*:*:#param-lf-phase-shifter-regulation-on) is enabled.
 
 Phase shifters controlling an active power flow (active power control mode) are moved to the tap whose phase shift is the
-closest to the estimated one, without limitation of the number of taps changed in a single outer loop iteration.
+closest to the estimated one.
 This applies to both AC and DC load flows. The [combined influence](#combined-influence-of-controllers) of these phase shifters
 is taken into account, depending on [parameter `incrementalControlInteractionScope`](../loadflow/parameters.md#incrementalcontrolinteractionscope).
 
 Phase shifters limiting the current of their own branch (current limiter mode, AC only) are only adjusted when the current
 is above the limit: the tap is then shifted until the estimated current is below the limit, the limit being a one-sided
 constraint. These phase shifters are not part of the [combined influence](#combined-influence-of-controllers) prediction.
+
+In both modes, the number of taps a phase shifter can change in a single outer loop iteration is limited by
+[parameter `incrementalPhaseShifterControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementalphaseshiftercontrolouterloopmaxtapshift).
 
 ## Incremental Shunt Voltage Control
 
@@ -183,8 +186,8 @@ step by step, the controllers always staying at one of their discrete positions.
 
 | Outer loop                                                                             | Controllers        | Controlled value            | AC / DC | Maximum change per outer loop iteration and controller                                                                                                  | Combined influence |
 |----------------------------------------------------------------------------------------|--------------------|-----------------------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------|
-| [Phase shifter control](#incremental-phase-shifter-control), active power control mode | Phase tap changers | Branch active power flow    | AC, DC  | Not limited                                                                                                                                             | Yes                |
-| [Phase shifter control](#incremental-phase-shifter-control), current limiter mode      | Phase tap changers | Current of their own branch | AC      | Not limited                                                                                                                                             | No                 |
+| [Phase shifter control](#incremental-phase-shifter-control), active power control mode | Phase tap changers | Branch active power flow    | AC, DC  | [`incrementalPhaseShifterControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementalphaseshiftercontrolouterloopmaxtapshift) taps               | Yes                |
+| [Phase shifter control](#incremental-phase-shifter-control), current limiter mode      | Phase tap changers | Current of their own branch | AC      | [`incrementalPhaseShifterControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementalphaseshiftercontrolouterloopmaxtapshift) taps               | No                 |
 | [Shunt voltage control](#incremental-shunt-voltage-control)                            | Shunt compensators | Bus voltage                 | AC      | [`incrementalShuntControlOuterLoopMaxSectionShift`](../loadflow/parameters.md#incrementalshuntcontrolouterloopmaxsectionshift) sections                 | Yes                |
 | [Transformer voltage control](#incremental-transformer-voltage-control)                | Ratio tap changers | Bus voltage                 | AC      | [`incrementalTransformerRatioTapControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementaltransformerratiotapcontrolouterloopmaxtapshift) taps | Yes                |
 | [Transformer reactive power control](#incremental-transformer-reactive-power-control)  | Ratio tap changers | Branch reactive power flow  | AC      | [`incrementalTransformerRatioTapControlOuterLoopMaxTapShift`](../loadflow/parameters.md#incrementaltransformerratiotapcontrolouterloopmaxtapshift) taps | No                 |
@@ -236,6 +239,25 @@ controlled values of the outer loop:
   Otherwise, the controller is set back to its previous position.
 - Each accepted move updates the predicted mismatches, so that the following controllers only correct what remains.
 - Controlled elements are handled by decreasing mismatch exceeding their deadband: the most deviating elements are adjusted first.
+- Phase shifters in parallel, i.e. connecting the same two buses, are first moved together, by the same phase shift, when all of them
+  are out of their deadband and need a phase shift in the same direction. Moving only one of them would mostly shift the flow to
+  the others, and such a move could be refused for each of them. The phase shift is computed from their combined effect,
+  and limited to what all of them can reach
+  within the maximum number of taps per outer loop iteration. Otherwise, they are handled individually.
+
+  This does not apply to phase shifters that influence each other without connecting the same two buses, for example when each of them
+  is in series with its own line: their moves may still be refused because of the effect on the other ones.
+
+  Voltage controls do not need such a common move, because controllers influence each other differently:
+  - Active power: increasing the flow of a phase shifter decreases the flow of the ones in parallel, as they share the power transferred between
+    the two buses. When all of them need the same correction, each move taken alone therefore worsens the others, although moving
+    them together corrects all of them.
+  - Voltage: raising the voltage of a bus also raises the voltage of the neighboring buses. When they need the same correction, each move
+    helps the others. A move worsens a neighboring bus mostly when the corrections needed are opposite, i.e. when the targets are conflicting:
+    moving the controllers together would then push them apart, possibly up to their limits, mainly creating a reactive power circulation
+    between them for little voltage improvement. Refusing the move is the expected behavior.
+  - Transformers or shunts controlling the voltage of the same bus, which are the equivalent of parallel phase shifters, already belong to a single
+    voltage control and are adjusted together.
 
 As the prediction relies on sensitivities, it is a linearization: the remaining error, if any, is corrected at the next outer loop iteration.
 
@@ -247,10 +269,10 @@ Each phase shifter alone needs 2 steps to reach the target:
 - Accounting for it, once the first phase shifter has moved by 2 steps, the flow is predicted within its deadband and the
   second one does not move: the flow is about 78 MW after a single outer loop iteration.
 
-As a move is only accepted if it reduces the mismatches of all the controlled elements, a controller may not reach its own
-target when this would worsen another controlled element, for instance when nearby controlled elements have conflicting targets:
+As a move is only accepted if it reduces the overall mismatch, i.e. the above objective, a controller may not reach its own
+target when this would worsen other controlled elements too much, for instance when nearby controlled elements have conflicting targets:
 the controlled values then end at a compromise, possibly outside of their deadbands.
 When [parameter `incrementalControlInteractionScope`](../loadflow/parameters.md#incrementalcontrolinteractionscope) is
 `SAME_CONTROLLED_ELEMENT`, a move is only evaluated on its own controlled element, and only the moves of the other controllers
-of the same controlled element are accounted for: each controller tries to reach its own target, at the risk of the overshoots
+of the same controlled bus are accounted for (each phase shifter is considered alone): each controller tries to reach its own target, at the risk of the overshoots
 and oscillations described above.

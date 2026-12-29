@@ -5767,4 +5767,36 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
         assertEquals(1, changedPhaseTapChanger.initialTap());
         assertEquals(0, changedPhaseTapChanger.finalTap());
     }
+
+    @ParameterizedTest
+    @CsvSource({
+        "ALL_CONTROLLED_ELEMENTS, 60, 13.025, 62.928",
+        "SAME_CONTROLLED_ELEMENT, 0, 45.678, 56.767"
+    })
+    void testIncrementalPhaseControlOfLostBranch(OpenLoadFlowParameters.IncrementalControlInteractionScope interactionScope,
+                                                 double targetL1, double p1, double p2) {
+        // PS1 controls the flow of L1, and PS2 its own flow (60 MW +/- 5 MW)
+        Network network = PhaseControlFactory.createWithTwoT2wtInParallelAndDifferentTapStepsActivePowerControl(60);
+        network.getTwoWindingsTransformer("PS1").getPhaseTapChanger()
+                .setRegulationTerminal(network.getLine("L1").getTerminal1())
+                .setRegulationValue(targetL1)
+                .setTargetDeadband(2);
+
+        LoadFlowParameters parameters = new LoadFlowParameters()
+                .setUseReactiveLimits(false)
+                .setDistributedSlack(false)
+                .setPhaseShifterRegulationOn(true);
+        OpenLoadFlowParameters.create(parameters)
+                .setPhaseShifterControlMode(OpenLoadFlowParameters.PhaseShifterControlMode.INCREMENTAL)
+                .setIncrementalControlInteractionScope(interactionScope);
+
+        SecurityAnalysisResult result = runSecurityAnalysis(network, List.of(new Contingency("L1", new BranchContingency("L1"))),
+                createAllBranchesMonitors(network), parameters);
+
+        // once L1 is lost, PS1 has nothing to control anymore and does not move: PS2 is within its deadband
+        PostContingencyResult postContingencyResult = getPostContingencyResult(result, "L1");
+        assertSame(PostContingencyComputationStatus.CONVERGED, postContingencyResult.getStatus());
+        assertEquals(p1, postContingencyResult.getNetworkResult().getBranchResult("PS1").getP1(), LoadFlowAssert.DELTA_POWER);
+        assertEquals(p2, postContingencyResult.getNetworkResult().getBranchResult("PS2").getP1(), LoadFlowAssert.DELTA_POWER);
+    }
 }

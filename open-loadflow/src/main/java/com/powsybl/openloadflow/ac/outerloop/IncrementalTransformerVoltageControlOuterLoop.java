@@ -180,12 +180,10 @@ public class IncrementalTransformerVoltageControlOuterLoop extends AbstractTrans
                     LOGGER.debug("Controller branch '{}' change tap from {} to {} (full range: {})", controllerBranch.getId(),
                             previousTapPosition, piModel.getTapPosition(), tapPositionRange);
                     controllerBranchesAdjusted.add(DiscreteControllerChange.ofTransformer(controllerBranch, previousTapPosition, piModel.getTapPosition()));
-                    if (piModel.getTapPosition() == tapPositionRange.getMinimum()
-                            || piModel.getTapPosition() == tapPositionRange.getMaximum()) {
+                    if (piModel.getTapPosition() == tapPositionRange.getMinimum() || piModel.getTapPosition() == tapPositionRange.getMaximum()) {
                         controlledBusesWithAllItsControllersToLimit.add(controlledBus.getId());
                     }
                 });
-
     }
 
     private void adjustWithSeveralControllers(List<LfBranch> controllerBranches, LfBus controlledBus, IncrementalContextData contextData,
@@ -364,6 +362,7 @@ public class IncrementalTransformerVoltageControlOuterLoop extends AbstractTrans
         double halfTargetDeadband = getHalfTargetDeadband(voltageControl);
         List<LfBranch> controllers = voltageControl.getMergedControllerElements().stream()
             .filter(b -> !b.isDisabled())
+            .filter(LfBranch::isConnectedAtBothSides)
             .filter(controller -> !contextData.getControllersContexts().get(controller.getId()).isInsensitive())
             .toList();
         if (Math.abs(prediction.getMismatch(controlledBus)) <= halfTargetDeadband) {

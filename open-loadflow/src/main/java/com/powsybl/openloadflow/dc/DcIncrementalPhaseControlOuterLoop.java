@@ -35,11 +35,12 @@ public class DcIncrementalPhaseControlOuterLoop
         extends AbstractIncrementalPhaseControlOuterLoop<DcVariableType, DcEquationType, DcLoadFlowParameters, DcLoadFlowContext, DcOuterLoopContext> implements DcOuterLoop {
 
     public DcIncrementalPhaseControlOuterLoop() {
-        this(OpenLoadFlowParameters.INCREMENTAL_CONTROL_INTERACTION_SCOPE_DEFAULT_VALUE);
+        this(OpenLoadFlowParameters.INCREMENTAL_PHASE_SHIFTER_CONTROL_OUTER_LOOP_MAX_TAP_SHIFT_DEFAULT_VALUE,
+             OpenLoadFlowParameters.INCREMENTAL_CONTROL_INTERACTION_SCOPE_DEFAULT_VALUE);
     }
 
-    public DcIncrementalPhaseControlOuterLoop(OpenLoadFlowParameters.IncrementalControlInteractionScope interactionScope) {
-        super(LoggerFactory.getLogger(DcIncrementalPhaseControlOuterLoop.class), interactionScope);
+    public DcIncrementalPhaseControlOuterLoop(int maxTapShift, OpenLoadFlowParameters.IncrementalControlInteractionScope interactionScope) {
+        super(LoggerFactory.getLogger(DcIncrementalPhaseControlOuterLoop.class), maxTapShift, interactionScope);
     }
 
     public static class DcSensitivityContext extends AbstractSensitivityContext<DcVariableType, DcEquationType> {
@@ -87,14 +88,13 @@ public class DcIncrementalPhaseControlOuterLoop
                     context.getLoadFlowContext().getEquationSystem(),
                     context.getLoadFlowContext().getJacobianMatrix());
 
-            final List<DiscreteControllerChange> activePowerControlPstsThatChangedTap = new ArrayList<>();
+            final List<List<DiscreteControllerChange>> activePowerControlPstMoves = new ArrayList<>();
             checkActivePowerControlPhaseControls(sensitivityContext, contextData,
-                    activePowerControlPhaseControls, activePowerControlPstsThatChangedTap);
-            if (!activePowerControlPstsThatChangedTap.isEmpty()) {
+                    activePowerControlPhaseControls, activePowerControlPstMoves);
+            if (!activePowerControlPstMoves.isEmpty()) {
                 status = OuterLoopStatus.UNSTABLE;
                 ReportNode iterationReportNode = LfReports.createOuterLoopIterationReporter(reportNode, context.getOuterLoopTotalIterations() + 1);
-                ReportNode summary = LfReports.reportActivePowerControlPstsChangedTaps(iterationReportNode, activePowerControlPstsThatChangedTap.size());
-                activePowerControlPstsThatChangedTap.forEach(change -> LfReports.reportTransformerControlChangedTapsDetail(summary, change));
+                reportActivePowerControlPstMoves(iterationReportNode, activePowerControlPstMoves);
             }
         }
 
