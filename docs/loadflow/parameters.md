@@ -118,8 +118,8 @@ The default mode is `FORCED`.
 (param-lf-force-target-q-in-reactive-limits)=
 #### forceTargetQInReactiveLimits
 When PowSyBl Core [`useReactiveLimits`](inv:powsyblcore:*:*:#param-lf-use-reactive-limits) LoadFlow Parameter is set to `true`, this parameter is used to prioritize the reactive power limits over the input target Q when target Q is
-outside these limits. If set to `true`, if any generator has a target Q which is outside its reactive power limits (for its given target P), then its target Q
-is overridden by the value of the exceeded limit (minQ or maxQ).<br>
+outside these limits. If set to `true`, if any Generator or Battery has a target Q which is outside its reactive power limits (for its given target P), then its target Q
+is overridden by the value of the exceeded limit (minQ or maxQ).<br> This feature is not supported for VscConverterStation objects.
 The default value is `false`.
 
 (param-lf-reactive-limits-max-pq-pv-switch)=
@@ -347,11 +347,11 @@ The default value is `4/3 = 1.333` and it must be greater than `1`.
 
 (param-lf-max-active-power-mismatch)=
 #### maxActivePowerMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-max-angle-mismatch)=
 #### maxAngleMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-max-newton-raphson-iterations)=
 #### maxNewtonRaphsonIterations
@@ -361,15 +361,15 @@ The default value is `15` and it must be greater or equal to `1`.
 
 (param-lf-max-ratio-mismatch)=
 #### maxRatioMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-max-reactive-power-mismatch)=
 #### maxReactivePowerMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-max-susceptance-mismatch)=
 #### maxSusceptanceMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-max-voltage-change-state-vector-scaling-max-dphi)=
 #### maxVoltageChangeStateVectorScalingMaxDphi
@@ -391,11 +391,11 @@ The default value is `0.1 p.u.` and it must be greater than `0`.
 
 (param-lf-max-voltage-mismatch)=
 #### maxVoltageMismatch
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-newton-raphson-conv-eps-per-eq)=
 #### newtonRaphsonConvEpsPerEq
-<span style="color: red">TODO</span>
+See [`newtonRaphsonStoppingCriteriaType`](#newtonraphsonstoppingcriteriatype).
 
 (param-lf-newton-raphson-stopping-criteria-type)=
 #### newtonRaphsonStoppingCriteriaType
@@ -888,6 +888,8 @@ PowSyBl Core [`voltageInitMode`](inv:powsyblcore:*:*:#param-lf-voltage-init-mode
 - `FULL_VOLTAGE`: voltages magnitudes $v$ initialized using `VOLTAGE_MAGNITUDE` initializer, $\theta$ initialized using a DC load flow.
 
 The default value is `NONE`.
+
+See [Voltage initialization](../detailed_models_description/voltage_initialization.md) for a detailed description of all voltage initialization modes.
 
 ## Configuration file example
 See below an extract of a config file that could help:
