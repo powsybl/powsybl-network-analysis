@@ -11,7 +11,7 @@ import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.regulation.RegulationMode;
 
 /**
- * @author Anne Tilloy {@literal <anne.tilloy@rte-france.com>}
+ * @author Anne Tilloy {@literal <anne.tilloy at rte-france.com>}
  */
 public class VoltageControlNetworkFactory extends AbstractLoadFlowNetworkFactory {
 

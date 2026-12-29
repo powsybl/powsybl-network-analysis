@@ -19,7 +19,7 @@ import com.powsybl.na.network.LfBus;
 import java.util.Objects;
 
 /**
- * @author Pierre Arvy {@literal <pierre.arvy@artelys.com>}
+ * @author Pierre Arvy {@literal <pierre.arvy at artelys.com>}
  */
 public final class ComputedSwitchBranchElement extends AbstractComputedElement implements ComputedElement {
 

@@ -32,6 +32,9 @@ import static com.powsybl.na.test.LoadFlowAssert.*;
 import static com.powsybl.na.test.LoadFlowAssert.assertActivePowerEquals;
 import static org.junit.jupiter.api.Assertions.*;
 
+/**
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
+ */
 @ExtendWith(ServiceParameterResolver.class)
 class AcLoadFlowVscTest {
 

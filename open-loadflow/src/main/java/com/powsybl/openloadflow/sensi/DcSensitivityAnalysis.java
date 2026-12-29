@@ -62,7 +62,7 @@ import static com.powsybl.openloadflow.lf.util.ParticipatingElement.normalizePar
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
- * @author Gaël Macherel {@literal <gael.macherel@artelys.com>}
+ * @author Gaël Macherel {@literal <gael.macherel at artelys.com>}
  */
 public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariableType, DcEquationType> {
     private static final Logger LOGGER = LoggerFactory.getLogger(DcSensitivityAnalysis.class);

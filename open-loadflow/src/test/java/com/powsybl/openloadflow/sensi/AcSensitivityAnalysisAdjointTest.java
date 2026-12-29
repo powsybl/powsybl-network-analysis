@@ -43,6 +43,9 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>for a weighted multi-branch cotangent, {@code θ̄_g = Σ_b ȳ_b · S[b, g]} (linearity + the
  *       per-function {@code x̄} de-duplication).</li>
  * </ul>
+ *
+ * @author Gautier Bureau {@literal <gautier.bureau at rte-france.com>}
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
  */
 class AcSensitivityAnalysisAdjointTest {
 

@@ -19,7 +19,7 @@ import java.util.Objects;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
- * @author Gaël Macherel {@literal <gael.macherel@artelys.com>}
+ * @author Gaël Macherel {@literal <gael.macherel at artelys.com>}
  */
 abstract class AbstractComputedElement {
     private int computedElementIndex = -1; // index of the element in the rhs for +1-1

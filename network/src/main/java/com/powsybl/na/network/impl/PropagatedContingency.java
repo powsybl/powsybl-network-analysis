@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 
 /**
  * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
- * @author Gaël Macherel {@literal <gael.macherel@artelys.com>}
+ * @author Gaël Macherel {@literal <gael.macherel at artelys.com>}
  */
 public class PropagatedContingency {
 

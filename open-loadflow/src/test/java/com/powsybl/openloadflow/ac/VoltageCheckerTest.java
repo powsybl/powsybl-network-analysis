@@ -41,6 +41,10 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * @author Geoffroy Jamgotchian {@literal <geoffroy.jamgotchian at rte-france.com>}
+ * @author Didier Vidal {@literal <didier.vidal_externe at rte-france.com>}
+ */
 class VoltageCheckerTest {
 
     private Network network;

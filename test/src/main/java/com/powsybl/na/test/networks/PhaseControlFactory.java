@@ -14,7 +14,7 @@ import com.powsybl.iidm.network.test.PhaseShifterTestCaseFactory;
 import java.time.ZonedDateTime;
 
 /**
- * @author Anne Tilloy {@literal <anne.tilloy@rte-france.com>}
+ * @author Anne Tilloy {@literal <anne.tilloy at rte-france.com>}
  */
 public class PhaseControlFactory extends AbstractLoadFlowNetworkFactory {
 

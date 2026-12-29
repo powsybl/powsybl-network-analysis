@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * @author Fabien Rigaux (https://github.com/frigaux)
+ * @author Fabien Rigaux {@literal <fabien.rigaux at free.fr>}
  */
 class LfBusImplTest {
     private Network network;
