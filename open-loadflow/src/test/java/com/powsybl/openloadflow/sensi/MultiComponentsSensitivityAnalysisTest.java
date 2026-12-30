@@ -535,6 +535,24 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
 
     @ParameterizedTest(name = "dc={0}")
     @ValueSource(booleans = {false, true})
+    void testPreventiveOperatorStrategyWithoutImpactAndPreContingencyFactor(boolean dc) {
+        SensitivityAnalysisParameters parameters = createParameters(dc, ComponentMode.MAIN_SYNCHRONOUS)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        // the factor is only defined for the pre-contingency state, and the action is not in the computed component
+        List<SensitivityFactor> factors = List.of(new SensitivityFactor(SensitivityFunctionType.BRANCH_ACTIVE_POWER_1, "l12",
+                SensitivityVariableType.INJECTION_ACTIVE_POWER, "g2", false, ContingencyContext.none()));
+        SensitivityAnalysisResult result = run(ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent(), factors, parameters, List.of(),
+                List.of(new OperatorStrategy("os", ContingencyContext.none(), new TrueCondition(), List.of("open l46"))),
+                List.of(new TerminalsConnectionAction("open l46", "l46", true)));
+
+        SensitivityState osState = new SensitivityState(null, "os");
+        assertStatusEqual(result.getStateComponentStatuses(osState).getFirst(), 0, 0, NO_CALCULATION);
+        assertEquals(2, result.getValues().size());
+        assertSameValuesAsPreContingency(result, osState, List.of("l12"));
+    }
+
+    @ParameterizedTest(name = "dc={0}")
+    @ValueSource(booleans = {false, true})
     void testCurativeOperatorStrategyInSecondComponent(boolean dc) {
         Network n = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
         SensitivityAnalysisParameters parameters = createParameters(dc, ComponentMode.ALL_CONNECTED)
