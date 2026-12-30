@@ -858,7 +858,6 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
 
             try (AcLoadFlowContext context = new AcLoadFlowContext(lfNetwork, acParameters)) {
 
-                // var status = runLoadFlow(context, true);
                 boolean success = runLoadFlowAndWriteStatus(context, true,
                         (status, statusText) -> resultWriter.writeStateStatus(-1, -1, lfNetwork.getNumCC(),
                                 lfNetwork.getSynchronousNetworks().getFirst().getNumSC(), status, statusText));
@@ -1046,7 +1045,7 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
             AcStateVectorUtil.initStateVector(lfNetwork, context.getEquationSystem(), new PreviousValueVoltageInitializer());
 
             // null contingency means we are in the case of a preventive operator strategy with no impact
-            // Fall back to factros for base network
+            // Fall back to factors for base network
             String contingencyId = lfNetworkChange.getContingencyId();
             List<LfSensitivityFactor<AcVariableType, AcEquationType>> noImpactFactors = contingencyId != null
                     ? validFactorHolder.getFactorsForContingency(contingencyId)
