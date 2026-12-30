@@ -549,6 +549,34 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
         assertStatusEqual(result.getStateComponentStatuses(osState).getLast(), 1, 1, CONVERGED);
     }
 
+    @ParameterizedTest(name = "dc={0}")
+    @ValueSource(booleans = {false, true})
+    void testStatesOfFactorsOutsideComputedComponents(boolean dc) {
+        Network network = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
+        // l23 is in the computed component, l45 is not
+        List<SensitivityFactor> factors = createFactors(List.of("g2"), List.of("l23", "l45"));
+        List<Contingency> contingencies = List.of(new Contingency("l12", new BranchContingency("l12")), new Contingency("l37", new BranchContingency("l37")));
+        List<Action> actions = List.of(new TerminalsConnectionAction("open l13", "l13", true));
+        List<OperatorStrategy> operatorStrategies = List.of(
+                new OperatorStrategy("preventive", ContingencyContext.none(), new TrueCondition(), List.of("open l13")),
+                new OperatorStrategy("curative", ContingencyContext.specificContingency("l12"), new TrueCondition(), List.of("open l13")));
+
+        // both factors are written in the same states, whatever the calculation mode
+        Map<SensitivityOperatorStrategiesCalculationMode, Integer> stateCountByMode = Map.of(
+                SensitivityOperatorStrategiesCalculationMode.NONE, 3,
+                SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES, 5,
+                SensitivityOperatorStrategiesCalculationMode.ONLY_OPERATOR_STRATEGIES, 2);
+        stateCountByMode.forEach((mode, stateCount) -> {
+            SensitivityAnalysisResult result = run(network, factors, createParameters(dc, ComponentMode.MAIN_CONNECTED).setOperatorStrategiesCalculationMode(mode),
+                    contingencies, operatorStrategies, actions);
+            assertAtMostOneValuePerFactorAndState(result);
+            for (int factorIndex = 0; factorIndex < factors.size(); factorIndex++) {
+                int index = factorIndex;
+                assertEquals((long) stateCount, result.getValues().stream().filter(v -> v.getFactorIndex() == index).count());
+            }
+        });
+    }
+
     private static void disconnect(Line line) {
         line.getTerminal1().disconnect();
         line.getTerminal2().disconnect();
