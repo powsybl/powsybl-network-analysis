@@ -17,6 +17,7 @@ import com.powsybl.contingency.strategy.OperatorStrategy;
 import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.extensions.HvdcAngleDroopActivePowerControl;
 import com.powsybl.loadflow.LoadFlowParameters;
+import com.powsybl.loadflow.LoadFlowResult;
 import com.powsybl.math.matrix.DenseMatrix;
 import com.powsybl.math.matrix.Matrix;
 import com.powsybl.math.matrix.MatrixFactory;
@@ -43,6 +44,7 @@ import java.util.*;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -992,8 +994,11 @@ abstract class AbstractSensitivityAnalysis<V extends Enum<V> & Quantity, E exten
                 }
             }
         } else if (factor.getStatus() == LfSensitivityFactor.Status.VALID_ONLY_FOR_FUNCTION) {
-            sensitivityValuePredefinedResult = 0d;
-            if (!factor.isFunctionConnectedToSlackComponent(disabledNetwork)) {
+            if (factor.isFunctionConnectedToSlackComponent(disabledNetwork)) {
+                sensitivityValuePredefinedResult = 0d;
+            } else {
+                // SKIP status
+                sensitivityValuePredefinedResult = Double.NaN;
                 functionPredefinedResult = Double.NaN;
             }
         } else if (factor.getStatus() == LfSensitivityFactor.Status.ZERO) {
@@ -1021,82 +1026,159 @@ abstract class AbstractSensitivityAnalysis<V extends Enum<V> & Quantity, E exten
     }
 
     /**
-     * Write zero or skip factors to output and send a new factor holder containing only other valid ones.
+     * Read the factors, write zero or skip ones to output and send, for each component, a new factor holder containing only other valid ones.
+     * A factor is relevant to a component when its function element belongs to it (VALID or VALID_ONLY_FOR_FUNCTION status):
+     * the component is then in charge of computing its sensitivity values. As the function element belongs to at most one
+     * component, a factor is written by at most one component. Zero or skip factors are only written once, and only if the
+     * factor is not relevant to any of the components: zero if the variable has been found in at least one component, skip otherwise.
      * IMPORTANT: this is only a base case test (factor status only deal with base case). We do not output anything
      * on post contingency if factor is already invalid (skip o zero) on base case. Except for factors with specific
      * contingency context, we output the invalid status found during base case analysis.
+     * All the factors are read for each component: they are sorted one component at a time, to never keep in memory all the
+     * factors of all the components.
      */
-    protected SensitivityFactorHolder<V, E> writeInvalidFactors(SensitivityFactorHolder<V, E> factorHolder,
-                                                                SensitivityResultWriter resultWriter,
-                                                                List<PropagatedContingency> contingencies,
-                                                                Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId,
-                                                                SensitivityAnalysisParameters parameters) {
+    protected Map<LfNetwork, SensitivityFactorHolder<V, E>> readFactorsAndWriteInvalidOnes(List<LfNetwork> lfNetworks,
+                                                                                           Function<LfNetwork, SensitivityFactorHolder<V, E>> factorHolderReader,
+                                                                                           SensitivityResultWriter resultWriter,
+                                                                                           List<PropagatedContingency> contingencies,
+                                                                                           Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId,
+                                                                                           SensitivityAnalysisParameters parameters) {
+        return readFactorsAndWriteInvalidOnes(lfNetworks, factorHolderReader, resultWriter, contingencies, operatorStrategiesByContingencyId, parameters, false);
+    }
+
+    /**
+     * Same as {@link #readFactorsAndWriteInvalidOnes(List, Function, SensitivityResultWriter, List, Map, SensitivityAnalysisParameters)} but, when
+     * {@code keepFactorsWithFunctionElement} is true, a component keeps every factor whose function element belongs to it,
+     * whatever its base case status: an operator strategy may enable a disabled element and make the factor valid, the
+     * component is then in charge of writing its values for every state (using predefined results while it is invalid).
+     * Only the factors whose function element is in no component are written here.
+     */
+    protected Map<LfNetwork, SensitivityFactorHolder<V, E>> readFactorsAndWriteInvalidOnes(List<LfNetwork> lfNetworks,
+                                                                                           Function<LfNetwork, SensitivityFactorHolder<V, E>> factorHolderReader,
+                                                                                           SensitivityResultWriter resultWriter,
+                                                                                           List<PropagatedContingency> contingencies,
+                                                                                           Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId,
+                                                                                           SensitivityAnalysisParameters parameters,
+                                                                                           boolean keepFactorsWithFunctionElement) {
+        Map<LfNetwork, SensitivityFactorHolder<V, E>> validFactorHolderByNetwork = new LinkedHashMap<>();
+        Set<Integer> relevantFactorIndexes = new HashSet<>();
+        // for each factor invalid in a component, keep one representative, ZERO status taking precedence over SKIP status
+        Map<Integer, LfSensitivityFactor<V, E>> invalidFactorByIndex = new TreeMap<>();
+        for (LfNetwork lfNetwork : lfNetworks) {
+            List<LfSensitivityFactor<V, E>> allFactors = factorHolderReader.apply(lfNetwork).getAllFactors();
+            SensitivityFactorHolder<V, E> validFactorHolder = new SensitivityFactorHolder<>();
+            for (var factor : allFactors) {
+                if (keepFactorsWithFunctionElement && factor.getFunctionElement() != null) {
+                    validFactorHolder.addFactor(factor);
+                    relevantFactorIndexes.add(factor.getIndex());
+                    continue;
+                }
+                switch (factor.getStatus()) {
+                    case ZERO -> invalidFactorByIndex.merge(factor.getIndex(), factor,
+                        (previous, current) -> previous.getStatus() == LfSensitivityFactor.Status.ZERO ? previous : current);
+                    case SKIP -> invalidFactorByIndex.putIfAbsent(factor.getIndex(), factor);
+                    default -> {
+                        validFactorHolder.addFactor(factor);
+                        relevantFactorIndexes.add(factor.getIndex());
+                    }
+                }
+            }
+            validFactorHolderByNetwork.put(lfNetwork, validFactorHolder);
+            LOGGER.info("{}/{} factors are relevant to component (numCC={}, numSC={})", validFactorHolder.getAllFactors().size(), allFactors.size(),
+                    lfNetwork.getNumCC(), lfNetwork.getSynchronousNetworks().getFirst().getNumSC());
+        }
+
         Set<String> skippedVariables = new LinkedHashSet<>();
-        SensitivityFactorHolder<V, E> validFactorHolder = new SensitivityFactorHolder<>();
-        Map<String, Integer> contingencyIndexById = contingencies.stream().collect(Collectors.toMap(
-                c -> c.getContingency().getId(),
-                PropagatedContingency::getIndex
-        ));
-        for (var factor : factorHolder.getAllFactors()) {
+        Map<String, Integer> contingencyIndexById = indexContingencies(contingencies);
+        for (var factor : invalidFactorByIndex.values()) {
+            if (relevantFactorIndexes.contains(factor.getIndex())) {
+                continue; // written by the component the factor is relevant to
+            }
             Optional<Double> sensitivityVariableToWrite = Optional.empty();
             if (factor.getStatus() == LfSensitivityFactor.Status.ZERO) {
-                // ZERO status is for factors where variable element is in the main connected component and reference element is not.
+                // ZERO status is for factors where variable element is in a simulated component and reference element is not.
                 // Therefore, the sensitivity is known to value 0, but the reference cannot be known and is set to NaN.
                 if (!filterSensitivityValue(0, factor.getVariableType(), factor.getFunctionType(), parameters)) {
                     sensitivityVariableToWrite = Optional.of(0.0);
                 }
-            } else if (factor.getStatus() == LfSensitivityFactor.Status.SKIP) {
+            } else {
                 sensitivityVariableToWrite = Optional.of(Double.NaN);
                 skippedVariables.add(factor.getVariableId());
-            } else {
-                validFactorHolder.addFactor(factor);
             }
-            sensitivityVariableToWrite.ifPresent(value -> writeSensitivityValue(value, factor, resultWriter, contingencyIndexById, operatorStrategiesByContingencyId));
+            sensitivityVariableToWrite.ifPresent(value -> visitStates(factor.getContingencyContext(), contingencyIndexById, operatorStrategiesByContingencyId,
+                (contingencyIndex, operatorStrategyIndex) ->
+                    resultWriter.writeSensitivityValue(factor.getIndex(), contingencyIndex, operatorStrategyIndex, value, Double.NaN)));
         }
         if (!skippedVariables.isEmpty() && LOGGER.isWarnEnabled()) {
             LOGGER.warn("Skipping all factors with variables: '{}', as they cannot be found in the network",
                     String.join(", ", skippedVariables));
         }
-        return validFactorHolder;
+        return validFactorHolderByNetwork;
     }
 
-    private void writeSensitivityValue(Double value, LfSensitivityFactor<V, E> factor, SensitivityResultWriter resultWriter,
-                                       Map<String, Integer> contingencyIndexById, Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId) {
-        // directly write output for zero and invalid factors
-        if (factor.getContingencyContext().getContextType() == ContingencyContextType.NONE) {
-            resultWriter.writeSensitivityValue(factor.getIndex(), -1, -1, value, Double.NaN);
-        } else if (factor.getContingencyContext().getContextType() == ContingencyContextType.SPECIFIC &&
-            // If run in batch of contingencies, the contingency may not be part of this result
-            contingencyIndexById.containsKey(factor.getContingencyContext().getContingencyId())) {
-            writeSensitivityValueContingencyContextTypeSpecific(value, factor, resultWriter, contingencyIndexById, operatorStrategiesByContingencyId);
-        } else if (factor.getContingencyContext().getContextType() == ContingencyContextType.ALL) {
-            writeSensitivityValueContingencyContextTypeAll(value, factor, resultWriter, contingencyIndexById, operatorStrategiesByContingencyId);
+    @FunctionalInterface
+    private interface StateVisitor {
+        void visit(int contingencyIndex, int operatorStrategyIndex);
+    }
+
+    /**
+     * Visit all the states of a contingency context that have to be computed, given the operator strategies calculation mode.
+     */
+    private void visitStates(ContingencyContext contingencyContext, Map<String, Integer> contingencyIndexById,
+                             Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId, StateVisitor visitor) {
+        ContingencyContextType contextType = contingencyContext.getContextType();
+        if (contextType == ContingencyContextType.NONE || contextType == ContingencyContextType.ALL) {
+            visitStates(null, -1, operatorStrategiesByContingencyId, visitor);
         }
-    }
-
-    private void writeSensitivityValueContingencyContextTypeSpecific(Double value, LfSensitivityFactor<V, E> factor, SensitivityResultWriter resultWriter,
-                                                                     Map<String, Integer> contingencyIndexById,
-                                                                     Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId) {
-        int contingencyIndex = contingencyIndexById.get(factor.getContingencyContext().getContingencyId());
-        resultWriter.writeSensitivityValue(factor.getIndex(), contingencyIndex, -1, value, Double.NaN);
-        if (parameters.getOperatorStrategiesCalculationMode() != SensitivityOperatorStrategiesCalculationMode.NONE) {
-            for (Indexed<OperatorStrategy> operatorStrategy : operatorStrategiesByContingencyId.getOrDefault(factor.getContingencyContext().getContingencyId(),
-                Collections.emptyList())) {
-                resultWriter.writeSensitivityValue(factor.getIndex(), contingencyIndex, operatorStrategy.index(), value, Double.NaN);
+        if (contextType == ContingencyContextType.ALL) {
+            contingencyIndexById.forEach((contingencyId, contingencyIndex) ->
+                    visitStates(contingencyId, contingencyIndex, operatorStrategiesByContingencyId, visitor));
+        } else if (contextType == ContingencyContextType.SPECIFIC) {
+            String contingencyId = contingencyContext.getContingencyId();
+            // if run in batch of contingencies, the contingency may not be part of this result
+            if (contingencyIndexById.containsKey(contingencyId)) {
+                visitStates(contingencyId, contingencyIndexById.get(contingencyId), operatorStrategiesByContingencyId, visitor);
             }
         }
     }
 
-    private void writeSensitivityValueContingencyContextTypeAll(Double value, LfSensitivityFactor<V, E> factor, SensitivityResultWriter resultWriter,
-                                                                Map<String, Integer> contingencyIndexById,
-                                                                Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId) {
-        resultWriter.writeSensitivityValue(factor.getIndex(), -1, -1, value, Double.NaN);
-        contingencyIndexById.forEach((contingencyId, contingencyIndex) -> {
-            resultWriter.writeSensitivityValue(factor.getIndex(), contingencyIndex, -1, value, Double.NaN);
-            if (parameters.getOperatorStrategiesCalculationMode() != SensitivityOperatorStrategiesCalculationMode.NONE) {
-                for (Indexed<OperatorStrategy> operatorStrategy : operatorStrategiesByContingencyId.getOrDefault(contingencyId, Collections.emptyList())) {
-                    resultWriter.writeSensitivityValue(factor.getIndex(), contingencyIndex, operatorStrategy.index(), value, Double.NaN);
-                }
+    private void visitStates(String contingencyId, int contingencyIndex, Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId,
+                             StateVisitor visitor) {
+        SensitivityOperatorStrategiesCalculationMode mode = parameters.getOperatorStrategiesCalculationMode();
+        if (mode != SensitivityOperatorStrategiesCalculationMode.ONLY_OPERATOR_STRATEGIES) {
+            visitor.visit(contingencyIndex, -1);
+        }
+        if (mode != SensitivityOperatorStrategiesCalculationMode.NONE) {
+            operatorStrategiesByContingencyId.getOrDefault(contingencyId, Collections.emptyList())
+                    .forEach(operatorStrategy -> visitor.visit(contingencyIndex, operatorStrategy.index()));
+        }
+    }
+
+    private static Map<String, Integer> indexContingencies(List<PropagatedContingency> contingencies) {
+        return contingencies.stream().collect(Collectors.toMap(c -> c.getContingency().getId(), PropagatedContingency::getIndex));
+    }
+
+    /**
+     * Without any valid component, no state can be computed: they all have a FAILED status.
+     */
+    protected void writeNoValidComponent(SensitivityResultWriter resultWriter, List<PropagatedContingency> contingencies,
+                                         Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId) {
+        String statusText = "No valid component to compute";
+        LOGGER.warn(statusText);
+        resultWriter.writeStateStatus(-1, -1, -1, -1, LoadFlowResult.ComponentResult.Status.FAILED, statusText);
+        writeOtherStatesFailed(-1, -1, statusText, resultWriter, contingencies, operatorStrategiesByContingencyId);
+    }
+
+    /**
+     * Write a FAILED status for all the states of a component except the pre-contingency one, when they cannot be computed.
+     */
+    protected void writeOtherStatesFailed(int numCC, int numSC, String statusText,
+                                          SensitivityResultWriter resultWriter, List<PropagatedContingency> contingencies,
+                                          Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId) {
+        visitStates(ContingencyContext.all(), indexContingencies(contingencies), operatorStrategiesByContingencyId, (contingencyIndex, operatorStrategyIndex) -> {
+            if (contingencyIndex != -1 || operatorStrategyIndex != -1) {
+                resultWriter.writeStateStatus(contingencyIndex, operatorStrategyIndex, numCC, numSC,
+                        LoadFlowResult.ComponentResult.Status.FAILED, statusText);
             }
         });
     }

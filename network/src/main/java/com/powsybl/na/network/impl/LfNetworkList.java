@@ -7,7 +7,10 @@
  */
 package com.powsybl.na.network.impl;
 
+import com.powsybl.commons.PowsyblException;
+import com.powsybl.iidm.network.ComponentConstants;
 import com.powsybl.iidm.network.Network;
+import com.powsybl.loadflow.LoadFlowParameters;
 import com.powsybl.na.network.LfNetwork;
 
 import java.util.Collections;
@@ -173,5 +176,24 @@ public class LfNetworkList implements AutoCloseable {
 
     public List<String> getPermanentContingencyBranchIds() {
         return permanentContingencyBranchIds;
+    }
+
+    public static List<LfNetwork> getNetworksToSimulate(LfNetworkList networks, LoadFlowParameters.ComponentMode mode) {
+        return getNetworksToSimulate(networks.getList(), mode);
+    }
+
+    public static List<LfNetwork> getNetworksToSimulate(List<LfNetwork> networks, LoadFlowParameters.ComponentMode mode) {
+        return switch (mode) {
+            case MAIN_CONNECTED -> networks.stream()
+                    .filter(n -> n.getNumCC() == ComponentConstants.MAIN_NUM && n.getValidity().equals(LfNetwork.Validity.VALID)).toList();
+            case MAIN_SYNCHRONOUS -> networks.stream().filter(n -> {
+                if (n.getSynchronousNetworks().size() != 1) {
+                    throw new PowsyblException("Networks with several synchronous networks are not supported");
+                }
+                return n.getSynchronousNetworks().getFirst().getNumSC() == ComponentConstants.MAIN_NUM && n.getValidity().equals(LfNetwork.Validity.VALID);
+            }).toList();
+            case ALL_CONNECTED -> networks.stream()
+                    .filter(n -> n.getValidity().equals(LfNetwork.Validity.VALID)).toList();
+        };
     }
 }

@@ -14,7 +14,6 @@ import com.powsybl.sensitivity.SensitivityResultWriter;
 import java.io.Closeable;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -29,12 +28,16 @@ public class SequentialSensitivityResultWriter implements SensitivityResultWrite
 
     private final SensitivityResultWriter sensitivityResultWriter;
     private final ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 1, TimeUnit.MINUTES, new LinkedBlockingQueue<>());
-    private final Map<Integer, Boolean> baseCaseSensitivityValueWritten = new ConcurrentHashMap<>();
-    private final Set<Integer> preContingencyStateStatusWritten = ConcurrentHashMap.newKeySet();
+    private final Set<PreContingencyValueKey> preContingencyValueWritten = ConcurrentHashMap.newKeySet();
+    private final Set<PreContingencyStateKey> preContingencyStateStatusWritten = ConcurrentHashMap.newKeySet();
     static final int VALUE_BATCH_SIZE = 100;
     private final ThreadLocal<List<SensitivityRecord>> localBatch = ThreadLocal.withInitial(() -> new ArrayList<>(VALUE_BATCH_SIZE));
 
     record SensitivityRecord(int factorIndex, int contingencyIndex, int operatorStrategyIndex, double value, double functionReference) { }
+
+    private record PreContingencyValueKey(int factorIndex, int operatorStrategyIndex) { }
+
+    private record PreContingencyStateKey(int operatorStrategyIndex, int connectedComponentNum, int synchronousComponentNum) { }
 
     public SequentialSensitivityResultWriter(SensitivityResultWriter sensitivityResultWriter) {
         this.sensitivityResultWriter = sensitivityResultWriter;
@@ -42,16 +45,12 @@ public class SequentialSensitivityResultWriter implements SensitivityResultWrite
 
     @Override
     public void writeSensitivityValue(int factorIndex, int contingencyIndex, int operatorStrategyIndex, double value, double functionReference) {
-        List<SensitivityRecord> records = localBatch.get();
-        if (contingencyIndex == -1) {
-            // Write the base case only once
-            baseCaseSensitivityValueWritten.computeIfAbsent(factorIndex, i -> {
-                records.add(new SensitivityRecord(factorIndex, contingencyIndex, operatorStrategyIndex, value, functionReference));
-                return Boolean.TRUE;
-            });
-        } else {
-            records.add(new SensitivityRecord(factorIndex, contingencyIndex, operatorStrategyIndex, value, functionReference));
+        // pre-contingency states are computed by every thread: write their values only once
+        if (contingencyIndex == -1 && !preContingencyValueWritten.add(new PreContingencyValueKey(factorIndex, operatorStrategyIndex))) {
+            return;
         }
+        List<SensitivityRecord> records = localBatch.get();
+        records.add(new SensitivityRecord(factorIndex, contingencyIndex, operatorStrategyIndex, value, functionReference));
         if (records.size() == VALUE_BATCH_SIZE) {
             flush();
         }
@@ -63,8 +62,8 @@ public class SequentialSensitivityResultWriter implements SensitivityResultWrite
                                  LoadFlowResult.ComponentResult.Status status, String statusText) {
         flush(); // send all previous values to the writer in case it expects ordered data
 
-        // pre-contingency operator strategies are computed by every thread: write their status only once
-        if (contingencyIndex == -1 && !preContingencyStateStatusWritten.add(operatorStrategyIndex)) {
+        // pre-contingency states are computed by every thread: write their status only once per component
+        if (contingencyIndex == -1 && !preContingencyStateStatusWritten.add(new PreContingencyStateKey(operatorStrategyIndex, connectedComponentNum, synchronousComponentNum))) {
             return;
         }
         executor.execute(() -> sensitivityResultWriter.writeStateStatus(contingencyIndex, operatorStrategyIndex,
