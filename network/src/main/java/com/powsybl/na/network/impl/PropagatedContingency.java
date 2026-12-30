@@ -363,6 +363,14 @@ public class PropagatedContingency {
         return identifiable;
     }
 
+    private void removeInjectionsAndBusesOutOf(LfNetwork lfNetwork) {
+        busIdsToLose.removeIf(id -> lfNetwork.getBusById(id) == null);
+        hvdcIdsToOpen.removeIf(id -> lfNetwork.getHvdcById(id) == null);
+        generatorIdsToLose.removeIf(id -> lfNetwork.getGeneratorById(id) == null);
+        loadIdsToLose.keySet().removeIf(id -> lfNetwork.getLoadById(id) == null);
+        shuntIdsToShift.keySet().removeIf(id -> lfNetwork.getShuntById(id) == null);
+    }
+
     public boolean hasNoImpact() {
         return branchIdsToOpen.isEmpty()
                 && hvdcIdsToOpen.isEmpty() && generatorIdsToLose.isEmpty()
@@ -569,7 +577,7 @@ public class PropagatedContingency {
      * cleans are performed to deal with branches connected at one side and slack bus loss. But in some fast DC computations,
      * we don't want to use {@link LfContingency} object, so a dedicated clean method directly available on a {@link PropagatedContingency}
      * is needed. It contains:
-     *  - Removing branches out of this synchronous component from branches to open.
+     *  - Removing elements out of this synchronous component.
      *  - Removing branches connected at one side from branches to open.
      *  - Removing slack bus from buses lost (not supported yet).
      *  - Adding branches connected to buses lost in branches to open.
@@ -580,6 +588,7 @@ public class PropagatedContingency {
         for (PropagatedContingency contingency : contingencies) {
             PropagatedContingency cleanedContingency = new PropagatedContingency(contingency);
             cleanedContingencies.add(cleanedContingency);
+            cleanedContingency.removeInjectionsAndBusesOutOf(lfNetwork);
             // Elements have already been checked and found in PropagatedContingency, so there is no need to
             // check them again
             Set<String> branchesToRemove = new HashSet<>(); // branches connected to one side, or switches

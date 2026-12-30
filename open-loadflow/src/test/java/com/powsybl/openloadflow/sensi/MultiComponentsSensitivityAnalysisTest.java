@@ -11,6 +11,7 @@ import com.powsybl.action.Action;
 import com.powsybl.action.GeneratorActionBuilder;
 import com.powsybl.action.TerminalsConnectionAction;
 import com.powsybl.contingency.BranchContingency;
+import com.powsybl.contingency.BusContingency;
 import com.powsybl.contingency.Contingency;
 import com.powsybl.contingency.ContingencyContext;
 import com.powsybl.contingency.strategy.OperatorStrategy;
@@ -412,6 +413,31 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
         assertStatusEqual(result.getStateComponentStatuses(SensitivityState.postContingency("l45")).getFirst(), 0, 0, NO_CALCULATION);
         assertEquals(2 * MAIN_LINES.size(), result.getValues().size());
         assertSameValuesAsPreContingency(result, SensitivityState.postContingency("l45"), MAIN_LINES);
+    }
+
+    @ParameterizedTest(name = "dc={0}")
+    @ValueSource(booleans = {false, true})
+    void testBusContingencyInOtherComponent(boolean dc) {
+        Network network = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
+        SensitivityAnalysisResult result = run(network, createFactors(List.of("g2", "g6"), ALL_LINES), createParameters(dc, ComponentMode.ALL_CONNECTED),
+                List.of(new Contingency("b5", new BusContingency("b5"))));
+
+        SensitivityState b5 = SensitivityState.postContingency("b5");
+        assertStatusEqual(result.getStateComponentStatuses(b5).getFirst(), 0, 0, NO_CALCULATION);
+        assertStatusEqual(result.getStateComponentStatuses(b5).getLast(), 1, 1, CONVERGED);
+        assertSameValuesAsPreContingency(result, b5, MAIN_LINES);
+    }
+
+    @ParameterizedTest(name = "dc={0}")
+    @ValueSource(booleans = {false, true})
+    void testContingencyStatusOfComponentWithoutFactor(boolean dc) {
+        Network network = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
+        // no factor in the second component for the contingencies
+        SensitivityAnalysisResult result = run(network, List.of(createBranchFlowPerInjectionIncrease("l23", "g2")), createParameters(dc, ComponentMode.ALL_CONNECTED),
+                List.of(new Contingency("l12", new BranchContingency("l12")), new Contingency("l45", new BranchContingency("l45"))));
+
+        assertStatusEqual(result.getStateComponentStatuses(SensitivityState.postContingency("l12")).getLast(), 1, 1, NO_CALCULATION);
+        assertStatusEqual(result.getStateComponentStatuses(SensitivityState.postContingency("l45")).getLast(), 1, 1, CONVERGED);
     }
 
     // ------------------------------------------------------------------------------------------------------------
