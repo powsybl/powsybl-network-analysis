@@ -994,8 +994,11 @@ abstract class AbstractSensitivityAnalysis<V extends Enum<V> & Quantity, E exten
                 }
             }
         } else if (factor.getStatus() == LfSensitivityFactor.Status.VALID_ONLY_FOR_FUNCTION) {
-            sensitivityValuePredefinedResult = 0d;
-            if (!factor.isFunctionConnectedToSlackComponent(disabledNetwork)) {
+            if (factor.isFunctionConnectedToSlackComponent(disabledNetwork)) {
+                sensitivityValuePredefinedResult = 0d;
+            } else {
+                // SKIP status
+                sensitivityValuePredefinedResult = Double.NaN;
                 functionPredefinedResult = Double.NaN;
             }
         } else if (factor.getStatus() == LfSensitivityFactor.Status.ZERO) {

@@ -435,6 +435,19 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
         assertSameValuesAsPreContingency(result, b5, MAIN_LINES);
     }
 
+    @ParameterizedTest(name = "dc={0}, {1}")
+    @CsvSource({"false, MAIN_CONNECTED", "true, MAIN_CONNECTED", "false, ALL_CONNECTED", "true, ALL_CONNECTED"})
+    void testContingencyOnFunctionWithVariableInOtherComponent(boolean dc, ComponentMode componentMode) {
+        Network network = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
+        SensitivityAnalysisResult result = run(network, createFactors(List.of("g6"), List.of("l23")), createParameters(dc, componentMode),
+                List.of(new Contingency("l23", new BranchContingency("l23"))));
+
+        SensitivityValue preContingencyValue = valueOf(result, SensitivityState.PRE_CONTINGENCY, "g6", "l23");
+        assertEquals(0, preContingencyValue.getValue());
+        assertFalse(Double.isNaN(preContingencyValue.getFunctionReference()));
+        assertNaN(valueOf(result, SensitivityState.postContingency("l23"), "g6", "l23"));
+    }
+
     @ParameterizedTest(name = "dc={0}")
     @ValueSource(booleans = {false, true})
     void testContingencyStatusOfComponentWithoutFactor(boolean dc) {
