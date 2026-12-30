@@ -409,12 +409,18 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
 
         assertEquals(1, result.getPreContingencyResult().getLimitViolationsResult().getLimitViolations().size());
         assertEquals(2, result.getPostContingencyResults().size());
-        assertEquals(2, result.getPostContingencyResults().get(1).getLimitViolationsResult().getLimitViolations().size());
+        List<LimitViolation> limitViolations = result.getPostContingencyResults().get(1).getLimitViolationsResult().getLimitViolations();
+        assertEquals(3, limitViolations.size());
 
-        LimitViolation limitViolation0 = result.getPostContingencyResults().get(1).getLimitViolationsResult().getLimitViolations().get(0);
-        assertEquals("L1", limitViolation0.getSubjectId());
-        assertEquals(LimitViolationType.ACTIVE_POWER, limitViolation0.getLimitType());
-        assertEquals(608.334, limitViolation0.getValue(), 10E-3);
+        LimitViolation currentViolation = limitViolations.getFirst();
+        assertEquals("L1", currentViolation.getSubjectId());
+        assertEquals(LimitViolationType.CURRENT, currentViolation.getLimitType());
+        assertEquals(945.514, currentViolation.getValue(), 10E-3);
+
+        LimitViolation activePowerViolation = limitViolations.get(1);
+        assertEquals("L1", activePowerViolation.getSubjectId());
+        assertEquals(LimitViolationType.ACTIVE_POWER, activePowerViolation.getLimitType());
+        assertEquals(608.334, activePowerViolation.getValue(), 10E-3);
 
         int activePowerLimitViolationsCount = 0;
         for (PostContingencyResult r : result.getPostContingencyResults()) {
@@ -450,12 +456,18 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
 
         assertEquals(1, result.getPreContingencyResult().getLimitViolationsResult().getLimitViolations().size());
         assertEquals(2, result.getPostContingencyResults().size());
-        assertEquals(2, result.getPostContingencyResults().get(1).getLimitViolationsResult().getLimitViolations().size());
+        List<LimitViolation> limitViolations = result.getPostContingencyResults().get(1).getLimitViolationsResult().getLimitViolations();
+        assertEquals(3, limitViolations.size());
 
-        LimitViolation limitViolation0 = result.getPostContingencyResults().get(1).getLimitViolationsResult().getLimitViolations().get(0);
-        assertEquals("L1", limitViolation0.getSubjectId());
-        assertEquals(LimitViolationType.APPARENT_POWER, limitViolation0.getLimitType());
-        assertEquals(651.796, limitViolation0.getValue(), 10E-3);
+        LimitViolation currentViolation = limitViolations.getFirst();
+        assertEquals("L1", currentViolation.getSubjectId());
+        assertEquals(LimitViolationType.CURRENT, currentViolation.getLimitType());
+        assertEquals(945.514, currentViolation.getValue(), 10E-3);
+
+        LimitViolation apparentPowerViolation = limitViolations.get(1);
+        assertEquals("L1", apparentPowerViolation.getSubjectId());
+        assertEquals(LimitViolationType.APPARENT_POWER, apparentPowerViolation.getLimitType());
+        assertEquals(651.796, apparentPowerViolation.getValue(), 10E-3);
 
         int apparentPowerLimitViolationsCount = 0;
         for (PostContingencyResult r : result.getPostContingencyResults()) {
@@ -466,6 +478,22 @@ class OpenSecurityAnalysisTest extends AbstractOpenSecurityAnalysisTest {
             }
         }
         assertEquals(1, apparentPowerLimitViolationsCount);
+    }
+
+    @Test
+    void testViolationsOfSeveralLimitTypes() {
+        Network network = EurostagTutorialExample1Factory.create();
+        network.getVoltageLevel("VLLOAD").newLoad().setId("ZERO").setBus("NLOAD").setP0(0).setQ0(0).add();
+        OperationalLimitsGroup limitsGroup = network.getLine("NHV1_NHV2_1").getOrCreateSelectedOperationalLimitsGroup1();
+        limitsGroup.newCurrentLimits().setPermanentLimit(300).add();
+        limitsGroup.newActivePowerLimits().setPermanentLimit(200).add();
+
+        SecurityAnalysisResult result = runSecurityAnalysis(network, List.of(new Contingency("ZERO", new LoadContingency("ZERO"))), new LoadFlowParameters());
+
+        assertEquals(List.of(LimitViolationType.CURRENT, LimitViolationType.ACTIVE_POWER),
+                result.getPreContingencyResult().getLimitViolationsResult().getLimitViolations().stream().map(LimitViolation::getLimitType).toList());
+        // the contingency has no effect: no new violation
+        assertTrue(result.getPostContingencyResults().getFirst().getLimitViolationsResult().getLimitViolations().isEmpty());
     }
 
     @Test
