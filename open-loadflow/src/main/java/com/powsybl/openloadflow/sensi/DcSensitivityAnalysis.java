@@ -868,7 +868,12 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             if (!lfFactors.isEmpty()) {
                 contingenciesWithFactors.add(contingency);
             } else {
-                writeStateStatus(lfNetwork, contingency, null, resultWriter);
+                // nothing to compute: only write the status of the states of this contingency
+                if (parameters.getOperatorStrategiesCalculationMode() != SensitivityOperatorStrategiesCalculationMode.ONLY_OPERATOR_STRATEGIES) {
+                    writeStateStatus(lfNetwork, contingency, null, resultWriter);
+                }
+                operatorStrategiesByContingencyId.getOrDefault(contingency.getContingency().getId(), Collections.emptyList())
+                        .forEach(operatorStrategy -> writeStateStatus(lfNetwork, contingency, LfOperatorStrategy.create(operatorStrategy, lfActionById), resultWriter));
             }
         });
 

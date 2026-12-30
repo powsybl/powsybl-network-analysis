@@ -37,6 +37,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.util.*;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -575,6 +576,37 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
         // the operator strategy has no action in the main component
         assertStatusEqual(result.getStateComponentStatuses(osState).getFirst(), 0, 0, NO_CALCULATION);
         assertStatusEqual(result.getStateComponentStatuses(osState).getLast(), 1, 1, CONVERGED);
+    }
+
+    @ParameterizedTest(name = "dc={0}")
+    @ValueSource(booleans = {false, true})
+    void testOperatorStrategyStatusOfComponentWithoutFactor(boolean dc) {
+        Network network = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
+        SensitivityAnalysisParameters parameters = createParameters(dc, ComponentMode.ALL_CONNECTED)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        List<Action> actions = List.of(new TerminalsConnectionAction("open l46", "l46", true), new TerminalsConnectionAction("open l37", "l37", true));
+        List<OperatorStrategy> operatorStrategies = List.of(
+                new OperatorStrategy("os second", ContingencyContext.specificContingency("l12"), new TrueCondition(), List.of("open l46")),
+                new OperatorStrategy("os main", ContingencyContext.specificContingency("l12"), new TrueCondition(), List.of("open l37")));
+        // no factor in the second component
+        List<SensitivityFactor> factors = List.of(createBranchFlowPerInjectionIncrease("l23", "g2"));
+        List<Contingency> contingencies = List.of(new Contingency("l12", new BranchContingency("l12")));
+        SensitivityAnalysisResult result = run(network, factors, parameters, contingencies, operatorStrategies, actions);
+
+        List<SensitivityStateStatus.ComponentStatus> osSecond = result.getStateComponentStatuses(new SensitivityState("l12", "os second"));
+        assertEquals(2, osSecond.size());
+        assertStatusEqual(osSecond.getFirst(), 0, 0, CONVERGED);
+        assertStatusEqual(osSecond.getLast(), 1, 1, CONVERGED);
+        List<SensitivityStateStatus.ComponentStatus> osMain = result.getStateComponentStatuses(new SensitivityState("l12", "os main"));
+        assertEquals(2, osMain.size());
+        assertStatusEqual(osMain.getFirst(), 0, 0, CONVERGED);
+        assertStatusEqual(osMain.getLast(), 1, 1, NO_CALCULATION);
+
+        // the state of the contingency alone is not computed in ONLY_OPERATOR_STRATEGIES mode: no component has a status for it
+        parameters.setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.ONLY_OPERATOR_STRATEGIES);
+        SensitivityAnalysisResult onlyOperatorStrategies = run(network, factors, parameters, contingencies, operatorStrategies, actions);
+        Set<SensitivityState> states = onlyOperatorStrategies.getStateStatuses().stream().map(SensitivityStateStatus::getState).collect(Collectors.toSet());
+        assertEquals(Set.of(SensitivityState.PRE_CONTINGENCY, new SensitivityState("l12", "os second"), new SensitivityState("l12", "os main")), states);
     }
 
     @ParameterizedTest(name = "dc={0}")
