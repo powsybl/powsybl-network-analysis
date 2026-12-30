@@ -17,6 +17,7 @@ import com.powsybl.contingency.strategy.OperatorStrategy;
 import com.powsybl.iidm.network.*;
 import com.powsybl.iidm.network.extensions.HvdcAngleDroopActivePowerControl;
 import com.powsybl.loadflow.LoadFlowParameters;
+import com.powsybl.loadflow.LoadFlowResult;
 import com.powsybl.math.matrix.DenseMatrix;
 import com.powsybl.math.matrix.Matrix;
 import com.powsybl.math.matrix.MatrixFactory;
@@ -1144,6 +1145,31 @@ abstract class AbstractSensitivityAnalysis<V extends Enum<V> & Quantity, E exten
 
     private static Map<String, Integer> indexContingencies(List<PropagatedContingency> contingencies) {
         return contingencies.stream().collect(Collectors.toMap(c -> c.getContingency().getId(), PropagatedContingency::getIndex));
+    }
+
+    /**
+     * Without any valid component, no state can be computed: they all have a FAILED status.
+     */
+    protected void writeNoValidComponent(SensitivityResultWriter resultWriter, List<PropagatedContingency> contingencies,
+                                         Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId) {
+        String statusText = "No valid component to compute";
+        LOGGER.warn(statusText);
+        resultWriter.writeStateStatus(-1, -1, -1, -1, LoadFlowResult.ComponentResult.Status.FAILED, statusText);
+        writeOtherStatesFailed(-1, -1, statusText, resultWriter, contingencies, operatorStrategiesByContingencyId);
+    }
+
+    /**
+     * Write a FAILED status for all the states of a component except the pre-contingency one, when they cannot be computed.
+     */
+    protected void writeOtherStatesFailed(int numCC, int numSC, String statusText,
+                                          SensitivityResultWriter resultWriter, List<PropagatedContingency> contingencies,
+                                          Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId) {
+        visitStates(ContingencyContext.all(), indexContingencies(contingencies), operatorStrategiesByContingencyId, (contingencyIndex, operatorStrategyIndex) -> {
+            if (contingencyIndex != -1 || operatorStrategyIndex != -1) {
+                resultWriter.writeStateStatus(contingencyIndex, operatorStrategyIndex, numCC, numSC,
+                        LoadFlowResult.ComponentResult.Status.FAILED, statusText);
+            }
+        });
     }
 
     protected void checkVariableSet(List<SensitivityVariableSet> variableSets) {

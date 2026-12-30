@@ -674,9 +674,6 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                 try (LfNetworkList lfNetworkList = Networks.loadWithReconnectableElements(network, topoConfig, lfNetworkParameters,
                         new LfNetworkList.PoolVariantAcquirer(network, lfParametersExt.getNetworkVariantPoolSize()), LfNetworkList.WorkingVariantReverter::new,
                         sensiReportNode, true)) {
-                    if (lfNetworkList.getList().isEmpty()) {
-                        throw new PowsyblException("Empty network");
-                    }
                     // branches that reconnect small components are kept enabled and modeled as permanent contingencies
                     // in Woodbury, exactly as in the non cached path
                     List<String> permanentContingencyBranchIds = lfNetworkList.getPermanentContingencyBranchIds();
@@ -731,6 +728,10 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             SensitivityFactorReader factorReader, boolean breakers, List<PropagatedContingency> propagatedContingencies,
             Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId, SensitivityResultWriter resultWriter,
             int contingencyCount, int operatorStrategyCount, int actionCount) {
+        if (lfNetworks.isEmpty()) {
+            writeNoValidComponent(resultWriter, propagatedContingencies, operatorStrategiesByContingencyId);
+            return Collections.emptyMap();
+        }
         Map<LfNetwork, SensitivityFactorHolder<DcVariableType, DcEquationType>> allFactorHolderByNetwork = new LinkedHashMap<>();
         for (LfNetwork lfNetwork : lfNetworks) {
             SensitivityFactorHolder<DcVariableType, DcEquationType> allFactorHolder = readAndCheckFactors(network, variableSetsById, factorReader, lfNetwork, breakers);

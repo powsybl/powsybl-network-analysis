@@ -827,10 +827,16 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                 OperatorStrategies.indexByContingencyId(propagatedContingencies, operatorStrategies, actionsById, false);
         Set<Action> neededActions = OperatorStrategies.getNeededActions(operatorStrategiesByContingencyId, actionsById);
 
+        List<LfNetwork> lfNetworksToSimulate = getNetworksToSimulate(lfNetworks, initialAcParameters.getNetworkParameters().getComponentMode());
+        if (lfNetworksToSimulate.isEmpty()) {
+            writeNoValidComponent(resultWriter, propagatedContingencies, operatorStrategiesByContingencyId);
+            return;
+        }
+
         // Factors are first read on every component so that the ones that are not relevant to any component are written once.
         Map<String, SensitivityVariableSet> variableSetsById = variableSets.stream().collect(Collectors.toMap(SensitivityVariableSet::getId, Function.identity()));
         Map<LfNetwork, SensitivityFactorHolder<AcVariableType, AcEquationType>> allFactorHolderByNetwork = new LinkedHashMap<>();
-        for (LfNetwork lfNetwork : getNetworksToSimulate(lfNetworks, initialAcParameters.getNetworkParameters().getComponentMode())) {
+        for (LfNetwork lfNetwork : lfNetworksToSimulate) {
             allFactorHolderByNetwork.put(lfNetwork, readAndCheckFactors(network, variableSetsById, factorReader, lfNetwork, breakers));
         }
         int allLfFactorsCount = allFactorHolderByNetwork.values().stream().findFirst().map(h -> h.getAllFactors().size()).orElse(0);

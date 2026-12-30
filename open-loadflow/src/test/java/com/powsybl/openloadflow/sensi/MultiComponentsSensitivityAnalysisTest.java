@@ -30,6 +30,7 @@ import com.powsybl.openloadflow.OpenLoadFlowParameters;
 import com.powsybl.sensitivity.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.*;
@@ -51,6 +52,7 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
 
     private static final LoadFlowResult.ComponentResult.Status CONVERGED = LoadFlowResult.ComponentResult.Status.CONVERGED;
     private static final LoadFlowResult.ComponentResult.Status NO_CALCULATION = LoadFlowResult.ComponentResult.Status.NO_CALCULATION;
+    private static final LoadFlowResult.ComponentResult.Status FAILED = LoadFlowResult.ComponentResult.Status.FAILED;
     private static final LoadFlowResult.ComponentResult.Status MAX_ITERATION_REACHED = LoadFlowResult.ComponentResult.Status.MAX_ITERATION_REACHED;
 
     MultiComponentsSensitivityAnalysisTest(CommonTestConfig commonTestConfig) {
@@ -603,6 +605,32 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
         // TODO issue 4 (end-of-PR checklist): no value is currently written for the factors of the failed component.
         //  Update this assertion if NaN values are written instead.
         assertFalse(hasValue(result, SensitivityState.PRE_CONTINGENCY, "lc12Bis"));
+    }
+
+    @ParameterizedTest(name = "dc={0}, threadCount={1}, cache={2}")
+    @CsvSource({"false, 1, false", "false, 2, false", "true, 1, false", "true, 1, true"})
+    void testNoValidComponent(boolean dc, int threadCount, boolean cache) {
+        // no generator in the main component: it cannot be computed
+        NetworkCache.DC_SENSI_INSTANCE.clear();
+        Network network = ConnectedComponentNetworkFactory.createMainComponentOfTwoUnconnectedCc();
+        network.getGenerator("g2").remove();
+        network.getGenerator("g7").remove();
+        List<SensitivityFactor> factors = createFactors(List.of("d1"), MAIN_LINES);
+        List<Contingency> contingencies = List.of(new Contingency("l12", new BranchContingency("l12")), new Contingency("l37", new BranchContingency("l37")));
+        SensitivityAnalysisParameters parameters = createParameters(dc, ComponentMode.MAIN_CONNECTED);
+        OpenLoadFlowParameters.get(parameters.getLoadFlowParameters()).setNetworkCacheEnabled(cache);
+        parameters.addExtension(OpenSensitivityAnalysisParameters.class,
+                OpenSensitivityAnalysisParameters.getOrDefault(parameters).setThreadCount(threadCount));
+
+        SensitivityAnalysisResult result = run(network, factors, parameters, contingencies);
+
+        // no state can be computed: they all have a status but no value
+        assertTrue(result.getValues().isEmpty());
+        for (SensitivityState state : List.of(SensitivityState.PRE_CONTINGENCY, SensitivityState.postContingency("l12"), SensitivityState.postContingency("l37"))) {
+            assertEquals(1, result.getStateComponentStatuses(state).size());
+            assertStatusEqual(result.getStateComponentStatuses(state).getFirst(), -1, -1, FAILED);
+        }
+        NetworkCache.DC_SENSI_INSTANCE.clear();
     }
 
     @Test
