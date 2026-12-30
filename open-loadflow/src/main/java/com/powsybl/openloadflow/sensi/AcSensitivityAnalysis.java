@@ -872,6 +872,9 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                 if (!success) {
                     LOGGER.warn("Base case load flow failed for component (numCC={}, numSC={}), skipping contingency analysis on this component",
                             lfNetwork.getNumCC(), lfNetwork.getSynchronousNetworks().getFirst().getNumSC());
+                    // the other states depend on the base case: they are not run, only their status is written
+                    writeOtherStatesFailed(lfNetwork.getNumCC(), lfNetwork.getSynchronousNetworks().getFirst().getNumSC(),
+                            "Base case failed", resultWriter, propagatedContingencies, operatorStrategiesByContingencyId);
                     continue;
                 }
 

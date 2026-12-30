@@ -602,9 +602,35 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
         assertStatusEqual(result.getStateComponentStatuses(SensitivityState.PRE_CONTINGENCY).getLast(), 1, 1, MAX_ITERATION_REACHED);
         // the main component is not impacted by the failure of the second one
         assertContainsSameValues(run(network, factors, createParameters(false, ComponentMode.MAIN_CONNECTED), List.of()), result, mainBranches::contains);
-        // TODO issue 4 (end-of-PR checklist): no value is currently written for the factors of the failed component.
-        //  Update this assertion if NaN values are written instead.
         assertFalse(hasValue(result, SensitivityState.PRE_CONTINGENCY, "lc12Bis"));
+    }
+
+    @Test
+    void testStatesOfComponentWithBaseCaseFailure() {
+        // without lc12, the AC load flow of the second component (c1, c2) does not converge
+        Network network = FourBusNetworkFactory.createWithTwoScs();
+        disconnect(network.getLine("lc12"));
+        List<SensitivityFactor> factors = createFactors(List.of("g1", "gc1"), List.of("l12", "lc12Bis"));
+        List<Contingency> contingencies = List.of(new Contingency("l14", new BranchContingency("l14")));
+        List<Action> actions = List.of(new TerminalsConnectionAction("open l13", "l13", true));
+        List<OperatorStrategy> operatorStrategies = List.of(
+                new OperatorStrategy("preventive", ContingencyContext.none(), new TrueCondition(), List.of("open l13")),
+                new OperatorStrategy("curative", ContingencyContext.specificContingency("l14"), new TrueCondition(), List.of("open l13")));
+        SensitivityAnalysisParameters parameters = createParameters(false, ComponentMode.ALL_CONNECTED)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+
+        SensitivityAnalysisResult result = run(network, factors, parameters, contingencies, operatorStrategies, actions);
+
+        // the states depending on the base case of the second component are not run: they have a status but no value
+        assertStatusEqual(result.getStateComponentStatuses(SensitivityState.PRE_CONTINGENCY).getLast(), 1, 1, MAX_ITERATION_REACHED);
+        assertFalse(hasValue(result, SensitivityState.PRE_CONTINGENCY, "lc12Bis"));
+        for (SensitivityState state : List.of(new SensitivityState(null, "preventive"), SensitivityState.postContingency("l14"), new SensitivityState("l14", "curative"))) {
+            assertEquals(2, result.getStateComponentStatuses(state).size());
+            assertStatusEqual(result.getStateComponentStatuses(state).getFirst(), 0, 0, CONVERGED);
+            assertStatusEqual(result.getStateComponentStatuses(state).getLast(), 1, 1, FAILED);
+            assertTrue(hasValue(result, state, "l12"));
+            assertFalse(hasValue(result, state, "lc12Bis"));
+        }
     }
 
     @ParameterizedTest(name = "dc={0}, threadCount={1}, cache={2}")
@@ -640,15 +666,29 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
         List<String> mainBranches = List.of("l14", "l12", "l23", "l34", "l13");
         List<SensitivityFactor> factors = createFactors(List.of("g1", "gc1"), Stream.concat(mainBranches.stream(), Stream.of("lc12Bis")).toList());
 
-        SensitivityAnalysisResult result = run(network, factors, createParameters(false, ComponentMode.ALL_CONNECTED),
-                List.of(new Contingency("lc12", new BranchContingency("lc12"))));
+        List<Action> actions = List.of(new TerminalsConnectionAction("open l13", "l13", true));
+        List<OperatorStrategy> operatorStrategies = List.of(new OperatorStrategy("os", ContingencyContext.specificContingency("lc12"),
+                new TrueCondition(), List.of("open l13")));
+        SensitivityAnalysisParameters parameters = createParameters(false, ComponentMode.ALL_CONNECTED)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        SensitivityAnalysisResult result = run(network, factors, parameters,
+                List.of(new Contingency("lc12", new BranchContingency("lc12"))), operatorStrategies, actions);
 
         SensitivityState lc12 = SensitivityState.postContingency("lc12");
         assertStatusEqual(result.getStateComponentStatuses(lc12).getFirst(), 0, 0, NO_CALCULATION);
         assertStatusEqual(result.getStateComponentStatuses(lc12).getLast(), 1, 1, MAX_ITERATION_REACHED);
         assertSameValuesAsPreContingency(result, lc12, mainBranches);
-        assertFalse(hasValue(result, lc12, "lc12Bis"));
+
+        // the operator strategy only acts on the main component: the second one still fails
+        SensitivityState os = new SensitivityState("lc12", "os");
+        assertStatusEqual(result.getStateComponentStatuses(os).getFirst(), 0, 0, CONVERGED);
+        assertStatusEqual(result.getStateComponentStatuses(os).getLast(), 1, 1, MAX_ITERATION_REACHED);
+
+        // no value is written for the states that failed
+        assertAtMostOneValuePerFactorAndState(result);
         assertTrue(hasValue(result, SensitivityState.PRE_CONTINGENCY, "lc12Bis"));
+        assertFalse(hasValue(result, lc12, "lc12Bis"));
+        assertFalse(hasValue(result, os, "lc12Bis"));
     }
 
     // ------------------------------------------------------------------------------------------------------------
