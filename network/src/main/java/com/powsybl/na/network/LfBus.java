@@ -143,6 +143,8 @@ public interface LfBus extends LfElement, LfCopyable<LfBus, LfNetwork> {
 
     boolean isGenerationTargetQFrozen();
 
+    void updateControlsReactiveKeys();
+
     double getMinQ();
 
     double getMaxQ();
