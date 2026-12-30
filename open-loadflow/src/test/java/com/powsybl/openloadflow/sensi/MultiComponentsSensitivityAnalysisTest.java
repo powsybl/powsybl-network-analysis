@@ -14,6 +14,7 @@ import com.powsybl.contingency.BranchContingency;
 import com.powsybl.contingency.BusContingency;
 import com.powsybl.contingency.Contingency;
 import com.powsybl.contingency.ContingencyContext;
+import com.powsybl.contingency.LoadContingency;
 import com.powsybl.contingency.strategy.OperatorStrategy;
 import com.powsybl.contingency.strategy.condition.TrueCondition;
 import com.powsybl.iidm.network.Line;
@@ -193,6 +194,11 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
             String key = value.getFactorIndex() + "/" + value.getContingencyIndex() + "/" + value.getOperatorStrategyIndex();
             assertTrue(keys.add(key), "duplicated value " + key);
         }
+    }
+
+    private static void assertNaN(SensitivityValue value) {
+        assertTrue(Double.isNaN(value.getValue()));
+        assertTrue(Double.isNaN(value.getFunctionReference()));
     }
 
     private static boolean hasValue(SensitivityAnalysisResult result, SensitivityState state, String functionId) {
@@ -635,6 +641,36 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
                 assertEquals((long) stateCount, result.getValues().stream().filter(v -> v.getFactorIndex() == index).count());
             }
         });
+    }
+
+    @ParameterizedTest(name = "dc={0}")
+    @ValueSource(booleans = {false, true})
+    void testComponentReconnectableByAnAction(boolean dc) {
+        // the second component can be reconnected to the main one by an action: both are loaded as a single network, in
+        // which the second component is out of service as long as it is not reconnected
+        Network network = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
+        network.newLine().setId("tie").setBus1("b3").setConnectableBus1("b3").setBus2("b4").setConnectableBus2("b4").setR(0).setX(0.1).add();
+        disconnect(network.getLine("tie"));
+        SensitivityAnalysisParameters parameters = createParameters(dc, ComponentMode.ALL_CONNECTED)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        List<Action> actions = List.of(new TerminalsConnectionAction("close tie", "tie", false));
+        List<OperatorStrategy> operatorStrategies = List.of(new OperatorStrategy("os", ContingencyContext.none(), new TrueCondition(), List.of("close tie")));
+        List<SensitivityFactor> factors = createFactors(List.of("g2", "g6"), List.of("l23", "l45"));
+        List<Contingency> contingencies = List.of(new Contingency("l12", new BranchContingency("l12")), new Contingency("d3", new LoadContingency("d3")));
+
+        SensitivityAnalysisResult result = run(network, factors, parameters, contingencies, operatorStrategies, actions);
+
+        assertAtMostOneValuePerFactorAndState(result);
+        assertEquals(4 * factors.size(), result.getValues().size());
+        for (SensitivityState state : List.of(SensitivityState.PRE_CONTINGENCY, SensitivityState.postContingency("l12"), SensitivityState.postContingency("d3"))) {
+            assertNaN(valueOf(result, state, "g6", "l45"));
+            assertTrue(Double.isNaN(valueOf(result, state, "g2", "l45").getFunctionReference()));
+        }
+        // the main component is computed as if it were alone
+        assertContainsSameValues(run(ConnectedComponentNetworkFactory.createMainComponentOfTwoUnconnectedCc(), createFactors(List.of("g2"), List.of("l23")),
+                createParameters(dc, ComponentMode.ALL_CONNECTED), contingencies), result);
+        // once reconnected, the second component is computed
+        assertFalse(Double.isNaN(valueOf(result, new SensitivityState(null, "os"), "g6", "l45").getValue()));
     }
 
     private static void disconnect(Line line) {

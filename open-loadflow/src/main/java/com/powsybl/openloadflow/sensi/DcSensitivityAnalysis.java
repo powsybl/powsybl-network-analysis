@@ -306,7 +306,11 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
                 .map(lfNetwork::getBranchById)
                 .filter(Objects::nonNull)
                 .forEach(disabledBranches::add);
-        DisabledNetwork disabledNetwork = new DisabledNetwork(disabledBuses, disabledBranches, lostHvdcs);
+        // buses still isolated in this state are out of service, as well as their branches
+        Set<LfBus> outOfServiceBuses = new HashSet<>(disabledBuses);
+        outOfServiceBuses.addAll(isolatedBuses);
+        isolatedBuses.forEach(bus -> disabledBranches.addAll(bus.getBranches()));
+        DisabledNetwork disabledNetwork = new DisabledNetwork(outOfServiceBuses, disabledBranches, lostHvdcs);
         DenseMatrix newFactorStates = factorStates;
 
         WoodburyEngine engine = new WoodburyEngine(loadFlowContext.getParameters().getEquationSystemCreationParameters(),
@@ -926,6 +930,7 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             warnAboutHvdcAcEmulationLimits(hvdcElements, permanentlyLostHvdcs, permanentFlowStates);
             Set<LfBranch> permanentDisabledBranches = permanentContingencyBranchIds.stream()
                     .map(lfNetwork::getBranchById).filter(Objects::nonNull).collect(Collectors.toSet());
+            permanentlyIsolatedBuses.forEach(bus -> permanentDisabledBranches.addAll(bus.getBranches()));
             DisabledNetwork baseDisabledNetwork = new DisabledNetwork(permanentlyIsolatedBuses, permanentDisabledBranches, permanentlyLostHvdcs);
             calculateSensitivityValues(validFactorHolder.getFactorsForBaseNetwork(), permanentFactorStates, permanentFlowStates, null, null, resultWriter, baseDisabledNetwork);
         }
