@@ -648,8 +648,7 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
     void testComponentReconnectableByAnAction(boolean dc) {
         // the second component can be reconnected to the main one by an action: both are loaded as a single network, in
         // which the second component is out of service as long as it is not reconnected
-        Network network = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
-        network.newLine().setId("tie").setBus1("b3").setConnectableBus1("b3").setBus2("b4").setConnectableBus2("b4").setR(0).setX(0.1).add();
+        Network network = createTwoCcWithTie();
         disconnect(network.getLine("tie"));
         SensitivityAnalysisParameters parameters = createParameters(dc, ComponentMode.ALL_CONNECTED)
                 .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
@@ -671,6 +670,39 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
                 createParameters(dc, ComponentMode.ALL_CONNECTED), contingencies), result);
         // once reconnected, the second component is computed
         assertFalse(Double.isNaN(valueOf(result, new SensitivityState(null, "os"), "g6", "l45").getValue()));
+    }
+
+    @Test
+    void testCurativeActionReconnectingComponentInAc() {
+        SensitivityAnalysisParameters parameters = createParameters(false, ComponentMode.ALL_CONNECTED)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        List<SensitivityFactor> factors = createFactors(List.of("g2", "g6"), List.of("l23", "l45"));
+        List<Contingency> contingencies = List.of(new Contingency("l12", new BranchContingency("l12")));
+        List<Action> actions = List.of(new TerminalsConnectionAction("close tie", "tie", false));
+        List<OperatorStrategy> operatorStrategies = List.of(new OperatorStrategy("os", ContingencyContext.specificContingency("l12"),
+                new TrueCondition(), List.of("close tie")));
+
+        Network network = createTwoCcWithTie();
+        disconnect(network.getLine("tie"));
+        SensitivityAnalysisResult result = run(network, factors, parameters, contingencies, operatorStrategies, actions);
+
+        // once the second component is energized, same results as if it had always been connected
+        SensitivityState l12 = SensitivityState.postContingency("l12");
+        SensitivityState osState = new SensitivityState("l12", "os");
+        assertStatusEqual(result.getStateComponentStatuses(osState).getFirst(), 0, 0, CONVERGED);
+        SensitivityAnalysisResult connected = run(createTwoCcWithTie(), factors, parameters, contingencies);
+        for (SensitivityFactor factor : factors) {
+            SensitivityValue expected = valueOf(connected, l12, factor.getVariableId(), factor.getFunctionId());
+            SensitivityValue actual = valueOf(result, osState, factor.getVariableId(), factor.getFunctionId());
+            assertEquals(expected.getValue(), actual.getValue(), LoadFlowAssert.DELTA_SENSITIVITY_VALUE);
+            assertEquals(expected.getFunctionReference(), actual.getFunctionReference(), LoadFlowAssert.DELTA_POWER);
+        }
+    }
+
+    private static Network createTwoCcWithTie() {
+        Network network = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
+        network.newLine().setId("tie").setBus1("b3").setConnectableBus1("b3").setBus2("b4").setConnectableBus2("b4").setR(0).setX(0.1).add();
+        return network;
     }
 
     private static void disconnect(Line line) {

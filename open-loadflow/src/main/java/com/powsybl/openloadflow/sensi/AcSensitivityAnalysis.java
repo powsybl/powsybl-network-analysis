@@ -944,8 +944,9 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
                     }
                 }
 
-                // we always restart from base case voltages for contingency simulation
-                context.getParameters().setVoltageInitializer(new PreviousValueVoltageInitializer());
+                // we always restart from base case voltages for contingency simulation, buses energized by an operator strategy
+                // have no base case voltage and start from uniform values
+                context.getParameters().setVoltageInitializer(new PreviousValueVoltageInitializer(true));
 
                 propagatedContingencies.forEach(propagatedContingency -> {
                     if (Thread.currentThread().isInterrupted()) {
