@@ -631,6 +631,28 @@ class MultiComponentsSensitivityAnalysisTest extends AbstractSensitivityAnalysis
     }
 
     @Test
+    void testMultiThreadingWithPreventiveOperatorStrategies() {
+        Network network = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
+        List<SensitivityFactor> factors = createFactors(List.of("g2"), List.of("l23", "l45"));
+        List<Contingency> contingencies = Stream.of("l12", "l37").map(id -> new Contingency(id, new BranchContingency(id))).toList();
+        List<Action> actions = List.of(new TerminalsConnectionAction("open l13", "l13", true), new TerminalsConnectionAction("open l17", "l17", true));
+        List<OperatorStrategy> operatorStrategies = List.of(
+                new OperatorStrategy("os1", ContingencyContext.none(), new TrueCondition(), List.of("open l13")),
+                new OperatorStrategy("os2", ContingencyContext.none(), new TrueCondition(), List.of("open l17")));
+        SensitivityAnalysisParameters parameters = createParameters(false, ComponentMode.MAIN_CONNECTED)
+                .setOperatorStrategiesCalculationMode(SensitivityOperatorStrategiesCalculationMode.CONTINGENCIES_AND_OPERATOR_STRATEGIES);
+        SensitivityAnalysisResult singleThread = run(network, factors, parameters, contingencies, operatorStrategies, actions);
+
+        parameters.addExtension(OpenSensitivityAnalysisParameters.class,
+                OpenSensitivityAnalysisParameters.getOrDefault(parameters).setThreadCount(2));
+        SensitivityAnalysisResult multiThread = run(network, factors, parameters, contingencies, operatorStrategies, actions);
+
+        assertAtMostOneValuePerFactorAndState(multiThread);
+        assertEquals(singleThread.getValues().size(), multiThread.getValues().size());
+        assertContainsSameValues(singleThread, multiThread);
+    }
+
+    @Test
     void testDcNetworkCache() {
         NetworkCache.DC_SENSI_INSTANCE.clear();
         Network network = ConnectedComponentNetworkFactory.createTwoUnconnectedCcWithMainComponent();
