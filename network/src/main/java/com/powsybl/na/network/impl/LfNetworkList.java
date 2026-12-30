@@ -7,6 +7,7 @@
  */
 package com.powsybl.na.network.impl;
 
+import com.powsybl.commons.PowsyblException;
 import com.powsybl.iidm.network.ComponentConstants;
 import com.powsybl.iidm.network.Network;
 import com.powsybl.loadflow.LoadFlowParameters;
@@ -186,9 +187,9 @@ public class LfNetworkList implements AutoCloseable {
             case MAIN_CONNECTED -> networks.stream()
                     .filter(n -> n.getNumCC() == ComponentConstants.MAIN_NUM && n.getValidity().equals(LfNetwork.Validity.VALID)).toList();
             case MAIN_SYNCHRONOUS -> networks.stream().filter(n -> {
-                // Security analysis does not support LfNetwork with several synchronous networks. An earlier stage
-                // safeguard allows to assume there is only one synchronous network in each LfNetwork.
-                assert n.getSynchronousNetworks().size() == 1;
+                if (n.getSynchronousNetworks().size() != 1) {
+                    throw new PowsyblException("Networks with several synchronous networks are not supported");
+                }
                 return n.getSynchronousNetworks().getFirst().getNumSC() == ComponentConstants.MAIN_NUM && n.getValidity().equals(LfNetwork.Validity.VALID);
             }).toList();
             case ALL_CONNECTED -> networks.stream()
