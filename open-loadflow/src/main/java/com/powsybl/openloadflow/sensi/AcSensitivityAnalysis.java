@@ -833,22 +833,16 @@ public class AcSensitivityAnalysis extends AbstractSensitivityAnalysis<AcVariabl
             return;
         }
 
-        // Factors are first read on every component so that the ones that are not relevant to any component are written once.
         Map<String, SensitivityVariableSet> variableSetsById = variableSets.stream().collect(Collectors.toMap(SensitivityVariableSet::getId, Function.identity()));
-        Map<LfNetwork, SensitivityFactorHolder<AcVariableType, AcEquationType>> allFactorHolderByNetwork = new LinkedHashMap<>();
-        for (LfNetwork lfNetwork : lfNetworksToSimulate) {
-            allFactorHolderByNetwork.put(lfNetwork, readAndCheckFactors(network, variableSetsById, factorReader, lfNetwork, breakers));
-        }
-        int allLfFactorsCount = allFactorHolderByNetwork.values().stream().findFirst().map(h -> h.getAllFactors().size()).orElse(0);
-        LOGGER.info("Running AC sensitivity analysis with {} factors, {} contingencies and {} operator strategies",
-                allLfFactorsCount, propagatedContingencies.size(), operatorStrategies.size());
+        LOGGER.info("Running AC sensitivity analysis with {} contingencies and {} operator strategies",
+                propagatedContingencies.size(), operatorStrategies.size());
 
         // a component keeps all the factors whose function element belongs to it, whatever their base case status, as an
         // operator strategy may reconnect a disabled element and make the factor valid; only the factors whose function
         // element is in no component are written here
         Map<LfNetwork, SensitivityFactorHolder<AcVariableType, AcEquationType>> factorHolderByNetwork
-                = writeInvalidFactors(allFactorHolderByNetwork, resultWriter, propagatedContingencies, operatorStrategiesByContingencyId, parameters, true);
-        allFactorHolderByNetwork.clear();
+                = readFactorsAndWriteInvalidOnes(lfNetworksToSimulate, lfNetwork -> readAndCheckFactors(network, variableSetsById, factorReader, lfNetwork, breakers),
+                        resultWriter, propagatedContingencies, operatorStrategiesByContingencyId, parameters, true);
 
         for (Map.Entry<LfNetwork, SensitivityFactorHolder<AcVariableType, AcEquationType>> e : factorHolderByNetwork.entrySet()) {
             // As sensitivity analysis does not support AC-DC networks, the lfNetwork contains only one synchronous network.

@@ -717,7 +717,6 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             try (LfNetworkList lfNetworks = Networks.loadWithReconnectableElements(network, topoConfig, lfNetworkParameters, sensiReportNode, true)) {
                 List<String> permanentContingencyBranchIds = lfNetworks.getPermanentContingencyBranchIds();
                 // Multi-component support: run the analysis on every component selected by the configured ComponentMode.
-                // Factors are first read on every component so that the ones that are not relevant to any component are written once.
                 var validFactorHolderByNetwork = readFactorsAndWriteInvalidOnes(network, getNetworksToSimulate(lfNetworks, lfNetworkParameters.getComponentMode()),
                         variableSetsById, factorReader, breakers, propagatedContingencies, operatorStrategiesByContingencyId, resultWriter,
                         contingencies.size(), operatorStrategies.size(), actions.size());
@@ -744,23 +743,15 @@ public class DcSensitivityAnalysis extends AbstractSensitivityAnalysis<DcVariabl
             writeNoValidComponent(resultWriter, propagatedContingencies, operatorStrategiesByContingencyId);
             return Collections.emptyMap();
         }
-        Map<LfNetwork, SensitivityFactorHolder<DcVariableType, DcEquationType>> allFactorHolderByNetwork = new LinkedHashMap<>();
-        for (LfNetwork lfNetwork : lfNetworks) {
-            SensitivityFactorHolder<DcVariableType, DcEquationType> allFactorHolder = readAndCheckFactors(network, variableSetsById, factorReader, lfNetwork, breakers);
-            checkFactorsSupportedInDc(allFactorHolder.getAllFactors());
-            allFactorHolderByNetwork.put(lfNetwork, allFactorHolder);
-        }
-        int allLfFactorsCount = allFactorHolderByNetwork.values().stream().findFirst().map(h -> h.getAllFactors().size()).orElse(0);
-        LOGGER.info("Running DC sensitivity analysis with {} factors, {} contingencies, {} operator strategies and {} actions",
-                allLfFactorsCount, contingencyCount, operatorStrategyCount, actionCount);
+        LOGGER.info("Running DC sensitivity analysis with {} contingencies, {} operator strategies and {} actions",
+                contingencyCount, operatorStrategyCount, actionCount);
 
         // next we only work with valid factors
-        var validFactorHolderByNetwork = writeInvalidFactors(allFactorHolderByNetwork, resultWriter, propagatedContingencies, operatorStrategiesByContingencyId, parameters);
-        for (var e : validFactorHolderByNetwork.entrySet()) {
-            LOGGER.info("{}/{} factors are valid for component (numCC={}, numSC={})", e.getValue().getAllFactors().size(), allLfFactorsCount,
-                    e.getKey().getNumCC(), e.getKey().getSynchronousNetworks().getFirst().getNumSC());
-        }
-        return validFactorHolderByNetwork;
+        return readFactorsAndWriteInvalidOnes(lfNetworks, lfNetwork -> {
+            SensitivityFactorHolder<DcVariableType, DcEquationType> allFactorHolder = readAndCheckFactors(network, variableSetsById, factorReader, lfNetwork, breakers);
+            checkFactorsSupportedInDc(allFactorHolder.getAllFactors());
+            return allFactorHolder;
+        }, resultWriter, propagatedContingencies, operatorStrategiesByContingencyId, parameters);
     }
 
     /**

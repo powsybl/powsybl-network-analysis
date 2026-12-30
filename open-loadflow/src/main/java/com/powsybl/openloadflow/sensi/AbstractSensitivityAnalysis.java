@@ -44,6 +44,7 @@ import java.util.*;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -1022,7 +1023,7 @@ abstract class AbstractSensitivityAnalysis<V extends Enum<V> & Quantity, E exten
     }
 
     /**
-     * Write zero or skip factors to output and send, for each component, a new factor holder containing only other valid ones.
+     * Read the factors, write zero or skip ones to output and send, for each component, a new factor holder containing only other valid ones.
      * A factor is relevant to a component when its function element belongs to it (VALID or VALID_ONLY_FOR_FUNCTION status):
      * the component is then in charge of computing its sensitivity values. As the function element belongs to at most one
      * component, a factor is written by at most one component. Zero or skip factors are only written once, and only if the
@@ -1030,35 +1031,40 @@ abstract class AbstractSensitivityAnalysis<V extends Enum<V> & Quantity, E exten
      * IMPORTANT: this is only a base case test (factor status only deal with base case). We do not output anything
      * on post contingency if factor is already invalid (skip o zero) on base case. Except for factors with specific
      * contingency context, we output the invalid status found during base case analysis.
+     * All the factors are read for each component: they are sorted one component at a time, to never keep in memory all the
+     * factors of all the components.
      */
-    protected Map<LfNetwork, SensitivityFactorHolder<V, E>> writeInvalidFactors(Map<LfNetwork, SensitivityFactorHolder<V, E>> factorHolderByNetwork,
-                                                                                SensitivityResultWriter resultWriter,
-                                                                                List<PropagatedContingency> contingencies,
-                                                                                Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId,
-                                                                                SensitivityAnalysisParameters parameters) {
-        return writeInvalidFactors(factorHolderByNetwork, resultWriter, contingencies, operatorStrategiesByContingencyId, parameters, false);
+    protected Map<LfNetwork, SensitivityFactorHolder<V, E>> readFactorsAndWriteInvalidOnes(List<LfNetwork> lfNetworks,
+                                                                                           Function<LfNetwork, SensitivityFactorHolder<V, E>> factorHolderReader,
+                                                                                           SensitivityResultWriter resultWriter,
+                                                                                           List<PropagatedContingency> contingencies,
+                                                                                           Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId,
+                                                                                           SensitivityAnalysisParameters parameters) {
+        return readFactorsAndWriteInvalidOnes(lfNetworks, factorHolderReader, resultWriter, contingencies, operatorStrategiesByContingencyId, parameters, false);
     }
 
     /**
-     * Same as {@link #writeInvalidFactors(Map, SensitivityResultWriter, List, Map, SensitivityAnalysisParameters)} but, when
+     * Same as {@link #readFactorsAndWriteInvalidOnes(List, Function, SensitivityResultWriter, List, Map, SensitivityAnalysisParameters)} but, when
      * {@code keepFactorsWithFunctionElement} is true, a component keeps every factor whose function element belongs to it,
      * whatever its base case status: an operator strategy may enable a disabled element and make the factor valid, the
      * component is then in charge of writing its values for every state (using predefined results while it is invalid).
      * Only the factors whose function element is in no component are written here.
      */
-    protected Map<LfNetwork, SensitivityFactorHolder<V, E>> writeInvalidFactors(Map<LfNetwork, SensitivityFactorHolder<V, E>> factorHolderByNetwork,
-                                                                                SensitivityResultWriter resultWriter,
-                                                                                List<PropagatedContingency> contingencies,
-                                                                                Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId,
-                                                                                SensitivityAnalysisParameters parameters,
-                                                                                boolean keepFactorsWithFunctionElement) {
+    protected Map<LfNetwork, SensitivityFactorHolder<V, E>> readFactorsAndWriteInvalidOnes(List<LfNetwork> lfNetworks,
+                                                                                           Function<LfNetwork, SensitivityFactorHolder<V, E>> factorHolderReader,
+                                                                                           SensitivityResultWriter resultWriter,
+                                                                                           List<PropagatedContingency> contingencies,
+                                                                                           Map<String, List<Indexed<OperatorStrategy>>> operatorStrategiesByContingencyId,
+                                                                                           SensitivityAnalysisParameters parameters,
+                                                                                           boolean keepFactorsWithFunctionElement) {
         Map<LfNetwork, SensitivityFactorHolder<V, E>> validFactorHolderByNetwork = new LinkedHashMap<>();
         Set<Integer> relevantFactorIndexes = new HashSet<>();
         // for each factor invalid in a component, keep one representative, ZERO status taking precedence over SKIP status
         Map<Integer, LfSensitivityFactor<V, E>> invalidFactorByIndex = new TreeMap<>();
-        for (Map.Entry<LfNetwork, SensitivityFactorHolder<V, E>> e : factorHolderByNetwork.entrySet()) {
+        for (LfNetwork lfNetwork : lfNetworks) {
+            List<LfSensitivityFactor<V, E>> allFactors = factorHolderReader.apply(lfNetwork).getAllFactors();
             SensitivityFactorHolder<V, E> validFactorHolder = new SensitivityFactorHolder<>();
-            for (var factor : e.getValue().getAllFactors()) {
+            for (var factor : allFactors) {
                 if (keepFactorsWithFunctionElement && factor.getFunctionElement() != null) {
                     validFactorHolder.addFactor(factor);
                     relevantFactorIndexes.add(factor.getIndex());
@@ -1074,7 +1080,9 @@ abstract class AbstractSensitivityAnalysis<V extends Enum<V> & Quantity, E exten
                     }
                 }
             }
-            validFactorHolderByNetwork.put(e.getKey(), validFactorHolder);
+            validFactorHolderByNetwork.put(lfNetwork, validFactorHolder);
+            LOGGER.info("{}/{} factors are relevant to component (numCC={}, numSC={})", validFactorHolder.getAllFactors().size(), allFactors.size(),
+                    lfNetwork.getNumCC(), lfNetwork.getSynchronousNetworks().getFirst().getNumSC());
         }
 
         Set<String> skippedVariables = new LinkedHashSet<>();
